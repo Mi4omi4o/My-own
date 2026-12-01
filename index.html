@@ -42,7 +42,7 @@
       padding: 12px 16px;
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
     }
     .search-box {
       flex: 1;
@@ -53,6 +53,31 @@
       font-size: 14px;
       outline: none;
     }
+    .sync-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 6px 10px;
+      border-radius: 999px;
+      border: 1px solid #E2E8F0;
+      background: #F8FAFC;
+      color: #475569;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .sync-pill.online {
+      background: #ECFDF5;
+      border-color: #A7F3D0;
+      color: #065F46;
+    }
+    .sync-pill.err {
+      background: #FEF2F2;
+      border-color: #FECACA;
+      color: #991B1B;
+    }
     .btn-dark {
       background: #0F172A;
       color: #FFFFFF;
@@ -62,6 +87,7 @@
       font-size: 13px;
       font-weight: 600;
       cursor: pointer;
+      flex-shrink: 0;
     }
     .btn-light {
       background: #FFFFFF;
@@ -117,7 +143,6 @@
       .grid-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     }
 
-    /* 级联位置按钮与浮层面板 */
     .cascade-wrap {
       position: relative;
       display: inline-block;
@@ -174,6 +199,27 @@
       background: #0F172A;
       color: #FFFFFF;
       border-color: #0F172A;
+    }
+
+    .history-box {
+      background: #F8FAFC;
+      border: 1px solid #E2E8F0;
+      border-radius: 12px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .history-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      background: #FFFFFF;
+      border: 1px solid #E2E8F0;
+      border-radius: 9px;
+      font-size: 12px;
     }
 
     .bottom-nav {
@@ -266,10 +312,11 @@
 
     <div style="flex:1; min-width:0; display:flex; flex-direction:column;">
       <header class="top-bar">
-        <div style="position:relative; flex:1;">
+        <div style="position:relative; flex:1; min-width:0;">
           <input id="search-input" class="search-box" style="width:100%;" type="text" placeholder="搜索物品、位置、衣服款式、颜色或价格..." />
           <div id="search-results" style="display:none; position:absolute; left:0; right:0; top:105%; background:#fff; border:1px solid #E2E8F0; border-radius:12px; box-shadow:0 10px 25px rgba(0,0,0,0.08); max-height:280px; overflow-y:auto; z-index:50;"></div>
         </div>
+        <button id="sync-status-btn" type="button" class="sync-pill" onclick="goTab('more')" title="点击管理同步令牌">本地模式</button>
         <button class="btn-dark" onclick="openQuickAdd()">+ 录入</button>
       </header>
 
@@ -289,7 +336,8 @@
       }
     });
 
-    var STORAGE_KEY = 'LIFE_WARDROBE_WORKBENCH_DATA_V3';
+    var LOCAL_FALLBACK_KEY = 'LIFE_WARDROBE_WORKBENCH_DATA_V3';
+    var TOKEN_KEY = 'OWN_ACTIVE_SYNC_TOKEN_V1';
 
     var DEFAULT_LOCATIONS_5 = {
       '电脑房': {
@@ -341,6 +389,41 @@
     var COLORS = ['全部', '黑色', '白色', '红色', '粉色', '橙色', '黄色', '绿色', '蓝色', '紫色', '棕色', '灰色'];
     var LEVEL_NAMES = ['一级', '二级', '三级', '四级', '五级'];
 
+    function formatNowTime() {
+      var d = new Date();
+      var pad = function (n) { return n < 10 ? '0' + n : '' + n; };
+      return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' +
+        pad(d.getHours()) + ':' + pad(d.getMinutes());
+    }
+
+    function formatShortClock() {
+      var d = new Date();
+      var pad = function (n) { return n < 10 ? '0' + n : '' + n; };
+      return pad(d.getHours()) + ':' + pad(d.getMinutes());
+    }
+
+    function normalizeNameHistory(item) {
+      var raw = (item && Array.isArray(item.nameHistory)) ? item.nameHistory : [];
+      var list = raw.map(function (h, idx) {
+        return {
+          id: h && h.id ? h.id : ('h_' + idx + '_' + Date.now()),
+          name: String((h && h.name) || '').trim(),
+          updatedAt: String((h && h.updatedAt) || ''),
+          note: String((h && h.note) || '')
+        };
+      }).filter(function (h) { return Boolean(h.name); });
+
+      if (list.length === 0 && item && item.name) {
+        list.push({
+          id: 'h_init_' + (item.id || Date.now()),
+          name: String(item.name).trim(),
+          updatedAt: formatNowTime(),
+          note: '初始名称'
+        });
+      }
+      return list;
+    }
+
     function normalizeLocationTree(rawLocs) {
       if (!rawLocs || typeof rawLocs !== 'object') {
         return JSON.parse(JSON.stringify(DEFAULT_LOCATIONS_5));
@@ -368,35 +451,76 @@
       return convertNode(rawLocs, 0);
     }
 
-    function readData() {
+    // 为不同令牌分配完全隔离的本地缓存 Key，切换令牌互不串数据
+    function getTokenStorageKey(token) {
+      if (!token) return LOCAL_FALLBACK_KEY;
+      var h = 2166136261;
+      for (var i = 0; i < token.length; i++) {
+        h ^= token.charCodeAt(i);
+        h += (h << 1) + (h << 4) + (h << 7) + (h << 8) + (h << 24);
+      }
+      return 'OWN_TOKEN_CACHE_' + (h >>> 0).toString(16);
+    }
+
+    function getActiveToken() {
       try {
-        var raw = localStorage.getItem(STORAGE_KEY)
-          || localStorage.getItem('LIFE_WARDROBE_WORKBENCH_DATA_V2')
-          || localStorage.getItem('LIFE_WARDROBE_WORKBENCH_DATA_V1');
-        if (!raw) return { items: [], clothes: [], outfits: [], categories: null, locations: null };
-        var obj = JSON.parse(raw);
-        return {
-          items: Array.isArray(obj.items) ? obj.items : [],
-          clothes: Array.isArray(obj.clothes) ? obj.clothes : [],
-          outfits: Array.isArray(obj.outfits) ? obj.outfits : [],
-          categories: obj.categories && typeof obj.categories === 'object' ? obj.categories : null,
-          locations: obj.locations && typeof obj.locations === 'object' ? normalizeLocationTree(obj.locations) : null
-        };
+        return (localStorage.getItem(TOKEN_KEY) || '').trim();
       } catch (e) {
-        return { items: [], clothes: [], outfits: [], categories: null, locations: null };
+        return '';
       }
     }
 
-    function writeData(obj) {
+    function setActiveToken(token) {
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(obj));
+        if (token) localStorage.setItem(TOKEN_KEY, token.trim());
+        else localStorage.removeItem(TOKEN_KEY);
+      } catch (e) {}
+    }
+
+    function parseStoreObject(raw) {
+      if (!raw) {
+        return { items: [], clothes: [], outfits: [], categories: null, locations: null, updatedAt: 0 };
+      }
+      var obj = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      var itemsList = Array.isArray(obj.items) ? obj.items.map(function (it) {
+        return Object.assign({}, it, { nameHistory: normalizeNameHistory(it) });
+      }) : [];
+      return {
+        items: itemsList,
+        clothes: Array.isArray(obj.clothes) ? obj.clothes : [],
+        outfits: Array.isArray(obj.outfits) ? obj.outfits : [],
+        categories: obj.categories && typeof obj.categories === 'object' ? obj.categories : null,
+        locations: obj.locations && typeof obj.locations === 'object' ? normalizeLocationTree(obj.locations) : null,
+        updatedAt: Number(obj.updatedAt) || 0
+      };
+    }
+
+    function readDataForToken(token) {
+      try {
+        var key = getTokenStorageKey(token);
+        var raw = localStorage.getItem(key);
+        if (!raw && !token) {
+          raw = localStorage.getItem('LIFE_WARDROBE_WORKBENCH_DATA_V2')
+            || localStorage.getItem('LIFE_WARDROBE_WORKBENCH_DATA_V1');
+        }
+        return parseStoreObject(raw);
+      } catch (e) {
+        return { items: [], clothes: [], outfits: [], categories: null, locations: null, updatedAt: 0 };
+      }
+    }
+
+    function writeDataForToken(token, obj) {
+      try {
+        localStorage.setItem(getTokenStorageKey(token), JSON.stringify(obj));
       } catch (e) {
         alert('本地存储空间已满，请导出备份后清理部分大图片。');
       }
     }
 
-    var store = readData();
+    var activeToken = getActiveToken();
+    var store = readDataForToken(activeToken);
     var initialRooms = Object.keys(store.locations || DEFAULT_LOCATIONS_5);
+
     var state = {
       tab: 'dashboard',
       categories: store.categories || JSON.parse(JSON.stringify(DEFAULT_CATS)),
@@ -411,13 +535,225 @@
       invPickerOpen: false,
       statusFilter: '全部',
       pieces: [],
-      selectedIdx: null
+      selectedIdx: null,
+      syncStatus: activeToken ? 'connecting' : 'local',
+      syncText: activeToken ? '云端同步中...' : '未绑定令牌',
+      showTokenPlain: false
     };
+
+    function updateSyncBadge() {
+      var btn = document.getElementById('sync-status-btn');
+      if (!btn) return;
+      btn.className = 'sync-pill' +
+        (state.syncStatus === 'ok' ? ' online' : (state.syncStatus === 'err' ? ' err' : ''));
+      btn.textContent = state.syncText;
+    }
+
+    var pushTimer = null;
+    function scheduleCloudPush() {
+      var token = getActiveToken();
+      if (!token) return;
+      if (pushTimer) clearTimeout(pushTimer);
+      state.syncStatus = 'connecting';
+      state.syncText = '正在同步...';
+      updateSyncBadge();
+      pushTimer = setTimeout(function () {
+        pushCloudSync(false);
+      }, 700);
+    }
+
+    async function pushCloudSync(showAlert) {
+      var token = getActiveToken();
+      if (!token) return;
+      try {
+        state.syncStatus = 'connecting';
+        state.syncText = '正在上传...';
+        updateSyncBadge();
+
+        var payload = {
+          items: store.items,
+          clothes: store.clothes,
+          outfits: store.outfits,
+          categories: state.categories,
+          locations: state.locations,
+          updatedAt: store.updatedAt || Date.now()
+        };
+
+        var res = await fetch('/api/sync', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ' + token
+          },
+          body: JSON.stringify({ data: payload })
+        });
+        var json = await res.json();
+        if (!res.ok || !json.ok) {
+          throw new Error((json && json.error) || ('HTTP ' + res.status));
+        }
+        store.updatedAt = json.updatedAt || payload.updatedAt;
+        writeDataForToken(token, store);
+        state.syncStatus = 'ok';
+        state.syncText = '已同步 ' + formatShortClock();
+        updateSyncBadge();
+        if (state.tab === 'more') renderView();
+        if (showAlert) alert('已成功上传至该令牌的私人云端空间');
+      } catch (err) {
+        state.syncStatus = 'err';
+        state.syncText = '同步失败';
+        updateSyncBadge();
+        if (state.tab === 'more') renderView();
+        if (showAlert) alert('同步失败：' + (err.message || '请确认已绑定 OWN_KV 存储空间'));
+      }
+    }
+
+    async function pullCloudSync(forceOverwrite, showAlert) {
+      var token = getActiveToken();
+      if (!token) return;
+      try {
+        state.syncStatus = 'connecting';
+        state.syncText = '正在拉取...';
+        updateSyncBadge();
+
+        var res = await fetch('/api/sync', {
+          method: 'GET',
+          headers: {
+            'Authorization': 'Bearer ' + token
+          }
+        });
+        var json = await res.json();
+        if (!res.ok || !json.ok) {
+          throw new Error((json && json.error) || ('HTTP ' + res.status));
+        }
+
+        if (json.exists && json.data) {
+          var cloudObj = parseStoreObject(json.data);
+          var localHasData = store.items.length > 0 || store.clothes.length > 0 || store.outfits.length > 0;
+          if (forceOverwrite || !localHasData || cloudObj.updatedAt > (store.updatedAt || 0)) {
+            store = cloudObj;
+            state.categories = store.categories || JSON.parse(JSON.stringify(DEFAULT_CATS));
+            state.locations = store.locations || JSON.parse(JSON.stringify(DEFAULT_LOCATIONS_5));
+            ensureValidActiveRoom();
+            state.invDrillSegs = sanitizeDrillSegs(state.invDrillSegs);
+            writeDataForToken(token, store);
+            renderView();
+          } else if ((store.updatedAt || 0) > cloudObj.updatedAt) {
+            await pushCloudSync(false);
+            return;
+          }
+        } else {
+          // 云端尚无该令牌数据，若本地有数据则自动初始化推送上去
+          if (store.items.length > 0 || store.clothes.length > 0 || store.outfits.length > 0) {
+            store.updatedAt = Date.now();
+            writeDataForToken(token, store);
+            await pushCloudSync(false);
+            return;
+          }
+        }
+
+        state.syncStatus = 'ok';
+        state.syncText = '已同步 ' + formatShortClock();
+        updateSyncBadge();
+        if (state.tab === 'more') renderView();
+        if (showAlert) alert('已与云端完成同步');
+      } catch (err) {
+        state.syncStatus = 'err';
+        state.syncText = '同步异常';
+        updateSyncBadge();
+        if (state.tab === 'more') renderView();
+        if (showAlert) alert('拉取失败：' + (err.message || '请确认已部署 worker.js 并绑定 OWN_KV'));
+      }
+    }
+
+    function generateRandomToken() {
+      var chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789';
+      var arr = new Uint8Array(24);
+      if (window.crypto && window.crypto.getRandomValues) {
+        window.crypto.getRandomValues(arr);
+      } else {
+        for (var i = 0; i < arr.length; i++) arr[i] = Math.floor(Math.random() * 256);
+      }
+      var s = 'own_';
+      for (var j = 0; j < arr.length; j++) {
+        s += chars[arr[j] % chars.length];
+      }
+      return s;
+    }
+
+    async function createAndBindNewToken() {
+      var prevToken = getActiveToken();
+      var newToken = generateRandomToken();
+      // 如果之前未绑定过令牌，把当前本地数据平滑迁移到新生成的专属令牌下
+      if (!prevToken) {
+        store.categories = state.categories;
+        store.locations = state.locations;
+        store.updatedAt = Date.now();
+      } else {
+        // 如果之前已登录另一个令牌，新建令牌则开启全新的独立空白空间，不与旧账号混淆
+        store = { items: [], clothes: [], outfits: [], categories: null, locations: null, updatedAt: Date.now() };
+        state.categories = JSON.parse(JSON.stringify(DEFAULT_CATS));
+        state.locations = JSON.parse(JSON.stringify(DEFAULT_LOCATIONS_5));
+        ensureValidActiveRoom();
+        state.invDrillSegs = [];
+      }
+      setActiveToken(newToken);
+      state.showTokenPlain = true;
+      writeDataForToken(newToken, store);
+      renderView();
+      await pushCloudSync(false);
+    }
+
+    async function connectInputToken() {
+      var inp = document.getElementById('sync-token-input');
+      var val = (inp && inp.value || '').trim();
+      if (!val || val.length < 8) {
+        return alert('请输入至少 8 位的有效共享令牌');
+      }
+      setActiveToken(val);
+      // 先加载该令牌在本地的隔离缓存（若无则为空白，等待云端拉取，绝不混入其他用户数据）
+      store = readDataForToken(val);
+      state.categories = store.categories || JSON.parse(JSON.stringify(DEFAULT_CATS));
+      state.locations = store.locations || JSON.parse(JSON.stringify(DEFAULT_LOCATIONS_5));
+      ensureValidActiveRoom();
+      state.invDrillSegs = [];
+      renderView();
+      await pullCloudSync(true, true);
+    }
+
+    function disconnectToken() {
+      if (!confirm('退出当前令牌后，本设备将切回本地离线模式（云端数据仍保留，下次输入同一令牌即可恢复）。确定退出吗？')) return;
+      setActiveToken('');
+      store = readDataForToken('');
+      state.categories = store.categories || JSON.parse(JSON.stringify(DEFAULT_CATS));
+      state.locations = store.locations || JSON.parse(JSON.stringify(DEFAULT_LOCATIONS_5));
+      ensureValidActiveRoom();
+      state.invDrillSegs = [];
+      state.syncStatus = 'local';
+      state.syncText = '未绑定令牌';
+      updateSyncBadge();
+      renderView();
+    }
+
+    function copyCurrentToken() {
+      var t = getActiveToken();
+      if (!t) return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(t).then(function () {
+          alert('已复制专属令牌，可粘贴到你的手机、iPad 或电脑上同步使用');
+        }).catch(function () {
+          prompt('请手动复制你的专属令牌：', t);
+        });
+      } else {
+        prompt('请手动复制你的专属令牌：', t);
+      }
+    }
 
     function saveAll() {
       store.categories = state.categories;
       store.locations = state.locations;
-      writeData(store);
+      store.updatedAt = Date.now();
+      writeDataForToken(getActiveToken(), store);
+      scheduleCloudPush();
     }
 
     function esc(s) {
@@ -483,7 +819,6 @@
       return (target && typeof target === 'object') ? Object.keys(target) : [];
     }
 
-    // 点外部空白自动收起物品库位置浮层
     document.addEventListener('click', function (e) {
       if (state.invPickerOpen && !e.target.closest('#inv-cascade-wrap')) {
         state.invPickerOpen = false;
@@ -501,9 +836,9 @@
       renderView();
     }
 
-    // 点击某个选项后：立刻选中它并直接刷新面板内容为它的下一级选项（无需重复点开）；若无下一级则自动收起
-    function pickInvLevelOption(e, name) {
+    function pickInvLevelOption(e, encodedName) {
       if (e) e.stopPropagation();
+      var name = decodeURIComponent(encodedName);
       var nextSegs = sanitizeDrillSegs(state.invDrillSegs.concat([name]));
       state.invDrillSegs = nextSegs;
       var deeperOpts = getNextStepOptions(nextSegs);
@@ -574,12 +909,6 @@
         panelHtml +
       '</div>';
     }
-
-    // 包装 decodeURIComponent 防止特殊字符异常
-    var _origPickInv = pickInvLevelOption;
-    pickInvLevelOption = function (e, encodedName) {
-      _origPickInv(e, decodeURIComponent(encodedName));
-    };
 
     function renderNav() {
       var tabs = [
@@ -723,6 +1052,49 @@
       }
     }
 
+    function renderSyncSettingsCardHtml() {
+      var tok = getActiveToken();
+      var masked = tok ? (tok.slice(0, 7) + '••••••••••••' + tok.slice(-4)) : '';
+      return '<div class="card" style="display:flex;flex-direction:column;gap:10px;border-color:#CBD5E1;">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
+          '<div style="font-weight:700;">🔑 多设备令牌数据同步（私人隔离）</div>' +
+          '<span style="font-size:11px;padding:3px 8px;border-radius:999px;background:' + (tok ? '#ECFDF5' : '#F1F5F9') + ';color:' + (tok ? '#065F46' : '#64748B') + ';font-weight:600;">' +
+            esc(state.syncText) +
+          '</span>' +
+        '</div>' +
+        '<div style="font-size:12px;color:#64748B;line-height:1.5;">' +
+          '每个令牌对应独立私人数据空间，<strong>不同令牌之间完全隔离、互不互通</strong>。在你的手机、iPad 和电脑输入同一个令牌，即可跨设备自动同步所有物品、衣橱与位置设置。' +
+        '</div>' +
+        (tok
+          ? '<div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px;">' +
+              '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
+                '<code style="font-size:12px;background:#FFFFFF;border:1px solid #CBD5E1;padding:5px 8px;border-radius:8px;word-break:break-all;">' +
+                  esc(state.showTokenPlain ? tok : masked) +
+                '</code>' +
+                '<div style="display:flex;gap:6px;">' +
+                  '<button type="button" class="btn-xs" onclick="state.showTokenPlain=!state.showTokenPlain;renderView();">' + (state.showTokenPlain ? '隐藏' : '显示') + '</button>' +
+                  '<button type="button" class="btn-xs" onclick="copyCurrentToken()">复制令牌</button>' +
+                '</div>' +
+              '</div>' +
+              '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+                '<button type="button" class="btn-dark" style="padding:7px 12px;font-size:12px;" onclick="pullCloudSync(false, true)">立即同步</button>' +
+                '<button type="button" class="btn-light" onclick="pushCloudSync(true)">强制上传覆盖云端</button>' +
+                '<button type="button" class="btn-light" style="color:#DC2626;" onclick="disconnectToken()">退出当前令牌</button>' +
+              '</div>' +
+            '</div>'
+          : '<div style="display:flex;flex-direction:column;gap:8px;">' +
+              '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+                '<input id="sync-token-input" type="text" placeholder="粘贴已有令牌（如 own_xxxx）以连接同步..." style="flex:1;min-width:180px;padding:8px 10px;border-radius:10px;border:1px solid #CBD5E1;font-size:13px;" />' +
+                '<button type="button" class="btn-dark" onclick="connectInputToken()">连接并同步</button>' +
+              '</div>' +
+              '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-top:2px;">' +
+                '<span style="font-size:12px;color:#64748B;">还没有令牌？生成专属私人令牌并上传当前数据：</span>' +
+                '<button type="button" class="btn-light" onclick="createAndBindNewToken()">+ 生成专属令牌</button>' +
+              '</div>' +
+            '</div>') +
+      '</div>';
+    }
+
     function renderView() {
       var mainEl = document.getElementById('main-view');
       if (!mainEl) return;
@@ -778,8 +1150,8 @@
               '<div style="font-size:12px;color:#64748B;margin-top:4px;">已保存 ' + outfits.length + ' 套搭配方案</div>' +
             '</div>' +
             '<div class="card-clickable" onclick="goTab(\'more\')">' +
-              '<div style="display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:700;"><span>🗂️ 五级位置与分类</span><span>›</span></div>' +
-              '<div style="font-size:12px;color:#64748B;margin-top:4px;">编辑一至五级位置与衣物分类</div>' +
+              '<div style="display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:700;"><span>🔑 令牌同步与设置</span><span>›</span></div>' +
+              '<div style="font-size:12px;color:#64748B;margin-top:4px;">多设备同步、五级位置与分类</div>' +
             '</div>' +
           '</div>';
       } else if (state.tab === 'inventory') {
@@ -816,6 +1188,7 @@
             (list.length === 0
               ? '<div class="card" style="color:#94A3B8;font-size:13px;">暂无符合条件的物品，点击「+ 新增物品」添加。</div>'
               : list.map(function (it) {
+                  var hist = normalizeNameHistory(it);
                   return '<div class="card" style="display:flex;flex-direction:column;gap:8px;">' +
                     '<div style="display:flex;gap:10px;align-items:center;">' +
                       (it.image ? '<img src="' + it.image + '" style="width:52px;height:52px;object-fit:cover;border-radius:10px;border:1px solid #E2E8F0;" />' : '') +
@@ -825,12 +1198,13 @@
                         '<div style="font-size:12px;color:#64748B;">余量：<strong>' + (Number(it.quantity) || 0) + '</strong> ' + esc(it.unit || '件') + ' · ' + esc(it.status || '充足') + '</div>' +
                       '</div>' +
                     '</div>' +
-                    '<div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid #F1F5F9;padding-top:8px;">' +
+                    '<div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid #F1F5F9;padding-top:8px;gap:6px;">' +
                       '<div style="display:flex;gap:6px;">' +
                         '<button class="btn-light" onclick="changeQty(' + it.id + ', -1)">-</button>' +
                         '<button class="btn-light" onclick="changeQty(' + it.id + ', 1)">+</button>' +
                       '</div>' +
-                      '<div style="display:flex;gap:6px;">' +
+                      '<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">' +
+                        '<button class="btn-light" onclick="openNameHistoryModal(' + it.id + ')">名称历史(' + hist.length + ')</button>' +
                         '<button class="btn-light" onclick="openItemForm(' + it.id + ')">编辑</button>' +
                         '<button class="btn-light" style="color:#DC2626;" onclick="delItem(' + it.id + ')">删除</button>' +
                       '</div>' +
@@ -960,6 +1334,8 @@
           '</div>';
       } else if (state.tab === 'more') {
         mainEl.innerHTML =
+          renderSyncSettingsCardHtml() +
+
           '<div class="card" style="display:flex;flex-direction:column;gap:12px;">' +
             '<div style="font-weight:700;">📍 居家物品位置管理（一 / 二 / 三 / 四 / 五级分类编辑）</div>' +
             '<div style="font-size:12px;color:#64748B;">切换顶部房间标签后，下方仅显示该房间内部的二至五级选项，不会显示其他房间的选项。</div>' +
@@ -1000,13 +1376,107 @@
           '</div>' +
 
           '<div class="card" style="display:flex;flex-direction:column;gap:8px;">' +
-            '<div style="font-weight:700;">💾 数据备份与恢复</div>' +
+            '<div style="font-weight:700;">💾 本地文件备份与恢复</div>' +
             '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
               '<button class="btn-dark" onclick="exportBackup()">导出 JSON 备份</button>' +
               '<label class="btn-light">导入 JSON 恢复<input type="file" accept=".json" onchange="importBackup(event)" style="display:none;" /></label>' +
             '</div>' +
           '</div>';
       }
+    }
+
+    function renderHistoryListHtml(historyArr, onEditFnName, onApplyFnName, onDelFnName) {
+      if (!historyArr || historyArr.length === 0) {
+        return '<div style="font-size:12px;color:#94A3B8;">暂无历史名称记录</div>';
+      }
+      return historyArr.slice().reverse().map(function (h) {
+        return '<div class="history-row">' +
+          '<div style="flex:1;min-width:0;">' +
+            '<div style="font-weight:600;color:#0F172A;word-break:break-all;">' + esc(h.name) + '</div>' +
+            '<div style="font-size:11px;color:#64748B;">' + esc(h.updatedAt || '') + (h.note ? ' · ' + esc(h.note) : '') + '</div>' +
+          '</div>' +
+          '<div style="display:flex;gap:4px;shrink:0;">' +
+            '<button type="button" class="btn-xs" onclick="' + onEditFnName + '(\'' + esc(h.id) + '\')">编辑</button>' +
+            '<button type="button" class="btn-xs" onclick="' + onApplyFnName + '(\'' + esc(h.id) + '\')">设为当前</button>' +
+            (historyArr.length > 1
+              ? '<button type="button" class="btn-xs" style="color:#DC2626;" onclick="' + onDelFnName + '(\'' + esc(h.id) + '\')">×</button>'
+              : '') +
+          '</div>' +
+        '</div>';
+      }).join('');
+    }
+
+    function openNameHistoryModal(itemId) {
+      var it = store.items.find(function (x) { return x.id === itemId; });
+      if (!it) return;
+      it.nameHistory = normalizeNameHistory(it);
+      saveAll();
+
+      function draw() {
+        var r = document.getElementById('modal-root');
+        r.style.display = 'block';
+        r.innerHTML =
+          '<div class="modal-backdrop" onclick="if(event.target===this)closeModal()">' +
+            '<div class="modal-box">' +
+              '<div style="padding:14px 18px;border-bottom:1px solid #E2E8F0;display:flex;justify-content:space-between;align-items:center;">' +
+                '<strong>名称历史 · ' + esc(it.name) + '</strong>' +
+                '<button onclick="closeModal()" style="border:none;background:none;font-size:18px;cursor:pointer;">×</button>' +
+              '</div>' +
+              '<div class="modal-scroll" style="display:flex;flex-direction:column;gap:10px;">' +
+                '<div style="font-size:12px;color:#64748B;">当前名称：<strong>' + esc(it.name) + '</strong>（可编辑任意历史名称，也可将历史名称设为当前名称）</div>' +
+                '<div id="card-hist-list" class="history-box">' +
+                  renderHistoryListHtml(it.nameHistory, 'editCardHistRow', 'applyCardHistRow', 'delCardHistRow') +
+                '</div>' +
+                '<div style="display:flex;justify-content:flex-end;margin-top:6px;">' +
+                  '<button class="btn-dark" onclick="closeModal();renderView();">完成</button>' +
+                '</div>' +
+              '</div>' +
+            '</div>' +
+          '</div>';
+      }
+
+      window.editCardHistRow = function (hid) {
+        var row = it.nameHistory.find(function (x) { return x.id === hid; });
+        if (!row) return;
+        var nextName = prompt('编辑历史物品名称：', row.name);
+        if (nextName == null) return;
+        nextName = nextName.trim();
+        if (!nextName) return alert('名称不能为空');
+        var oldVal = row.name;
+        row.name = nextName;
+        row.updatedAt = formatNowTime();
+        row.note = row.note ? (row.note + ' · 已编辑历史') : '已编辑历史';
+        if (it.name === oldVal) {
+          it.name = nextName;
+        }
+        saveAll();
+        draw();
+      };
+
+      window.applyCardHistRow = function (hid) {
+        var row = it.nameHistory.find(function (x) { return x.id === hid; });
+        if (!row) return;
+        if (it.name !== row.name) {
+          it.name = row.name;
+          it.nameHistory.push({
+            id: 'h_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+            name: row.name,
+            updatedAt: formatNowTime(),
+            note: '从历史记录恢复'
+          });
+          saveAll();
+        }
+        draw();
+      };
+
+      window.delCardHistRow = function (hid) {
+        if (it.nameHistory.length <= 1) return alert('至少保留一条名称记录');
+        it.nameHistory = it.nameHistory.filter(function (x) { return x.id !== hid; });
+        saveAll();
+        draw();
+      };
+
+      draw();
     }
 
     function updateItemLocationPrefixes(oldPrefix, newPrefix) {
@@ -1313,6 +1783,7 @@
       var img = ex ? (ex.image || '') : '';
       var initPath = (ex && ex.locationPath) || state.invDrillSegs.join(' > ') || '';
       var modalDrill = initPath ? sanitizeDrillSegs(initPath.split(' > ')) : [];
+      var draftHistory = ex ? normalizeNameHistory(ex) : [];
       window._modalPickerOpen = false;
 
       var r = document.getElementById('modal-root');
@@ -1326,6 +1797,9 @@
             '</div>' +
             '<div class="modal-scroll" style="display:flex;flex-direction:column;gap:10px;">' +
               '<label style="font-size:12px;">物品名称 *<input id="f-iname" value="' + esc(ex && ex.name || '') + '" style="width:100%;padding:8px;border:1px solid #CBD5E1;border-radius:10px;margin-top:4px;" /></label>' +
+              '<div style="font-size:12px;">名称历史记录（每次保存改名会自动追加，也可直接编辑历史条目）' +
+                '<div id="f-name-history" class="history-box" style="margin-top:4px;"></div>' +
+              '</div>' +
               '<div style="font-size:12px;">快捷选择位置（点选一级后直接跳出该级下级选项）' +
                 '<div id="modal-cascade-wrap" class="cascade-wrap" style="width:100%;margin-top:4px;"></div>' +
               '</div>' +
@@ -1347,6 +1821,45 @@
             '</div>' +
           '</div>' +
         '</div>';
+
+      window.refreshFormHistoryList = function () {
+        var box = document.getElementById('f-name-history');
+        if (!box) return;
+        box.innerHTML = renderHistoryListHtml(draftHistory, 'editFormHistRow', 'applyFormHistRow', 'delFormHistRow');
+      };
+
+      window.editFormHistRow = function (hid) {
+        var row = draftHistory.find(function (x) { return x.id === hid; });
+        if (!row) return;
+        var nextName = prompt('编辑历史物品名称：', row.name);
+        if (nextName == null) return;
+        nextName = nextName.trim();
+        if (!nextName) return alert('名称不能为空');
+        var oldVal = row.name;
+        row.name = nextName;
+        row.updatedAt = formatNowTime();
+        row.note = row.note ? (row.note + ' · 已编辑历史') : '已编辑历史';
+        var nameInp = document.getElementById('f-iname');
+        if (nameInp && nameInp.value.trim() === oldVal) {
+          nameInp.value = nextName;
+        }
+        window.refreshFormHistoryList();
+      };
+
+      window.applyFormHistRow = function (hid) {
+        var row = draftHistory.find(function (x) { return x.id === hid; });
+        if (!row) return;
+        var nameInp = document.getElementById('f-iname');
+        if (nameInp) nameInp.value = row.name;
+      };
+
+      window.delFormHistRow = function (hid) {
+        if (draftHistory.length <= 1) return alert('至少保留一条名称记录');
+        draftHistory = draftHistory.filter(function (x) { return x.id !== hid; });
+        window.refreshFormHistoryList();
+      };
+
+      window.refreshFormHistoryList();
 
       window.toggleModalCascade = function (e) {
         if (e) e.stopPropagation();
@@ -1438,6 +1951,46 @@
       document.getElementById('f-isave').onclick = function () {
         var name = (document.getElementById('f-iname').value || '').trim();
         if (!name) return alert('请填物品名称');
+
+        var nextHistory = draftHistory.slice();
+        var nowStr = formatNowTime();
+        if (!ex) {
+          if (nextHistory.length === 0) {
+            nextHistory.push({
+              id: 'h_' + Date.now() + '_init',
+              name: name,
+              updatedAt: nowStr,
+              note: '初始名称'
+            });
+          } else {
+            var lastNew = nextHistory[nextHistory.length - 1];
+            if (lastNew.name !== name) {
+              nextHistory.push({
+                id: 'h_' + Date.now() + '_add',
+                name: name,
+                updatedAt: nowStr,
+                note: '编辑名称'
+              });
+            }
+          }
+        } else {
+          if (ex.name !== name) {
+            nextHistory.push({
+              id: 'h_' + Date.now() + '_edit',
+              name: name,
+              updatedAt: nowStr,
+              note: '从「' + ex.name + '」修改'
+            });
+          } else if (nextHistory.length === 0) {
+            nextHistory.push({
+              id: 'h_' + Date.now() + '_cur',
+              name: name,
+              updatedAt: nowStr,
+              note: '当前名称'
+            });
+          }
+        }
+
         var rec = {
           id: ex ? ex.id : Date.now(),
           name: name,
@@ -1445,7 +1998,8 @@
           quantity: Number(document.getElementById('f-iqty').value) || 0,
           unit: (document.getElementById('f-iunit').value || '件').trim(),
           status: document.getElementById('f-istatus').value,
-          image: img
+          image: img,
+          nameHistory: nextHistory
         };
         if (ex) {
           var idx = store.items.findIndex(function (x) { return x.id === ex.id; });
@@ -1565,7 +2119,11 @@
       r.onload = function () {
         try {
           var parsed = JSON.parse(r.result);
-          if (Array.isArray(parsed.items)) store.items = parsed.items;
+          if (Array.isArray(parsed.items)) {
+            store.items = parsed.items.map(function (it) {
+              return Object.assign({}, it, { nameHistory: normalizeNameHistory(it) });
+            });
+          }
           if (Array.isArray(parsed.clothes)) store.clothes = parsed.clothes;
           if (Array.isArray(parsed.outfits)) store.outfits = parsed.outfits;
           if (parsed.categories && typeof parsed.categories === 'object') {
@@ -1594,7 +2152,12 @@
         var q = sInput.value.trim().toLowerCase();
         if (!q) { sDrop.style.display = 'none'; return; }
         var mItems = store.items.filter(function (i) {
-          return (i.name || '').toLowerCase().includes(q) || (i.locationPath || '').toLowerCase().includes(q);
+          var histMatch = normalizeNameHistory(i).some(function (h) {
+            return (h.name || '').toLowerCase().includes(q);
+          });
+          return (i.name || '').toLowerCase().includes(q)
+            || (i.locationPath || '').toLowerCase().includes(q)
+            || histMatch;
         });
         var mClothes = store.clothes.filter(function (c) {
           return (c.name || '').toLowerCase().includes(q) || (c.color || '').toLowerCase().includes(q) || (c.material || '').toLowerCase().includes(q) || (c.subCat || '').toLowerCase().includes(q);
@@ -1611,8 +2174,18 @@
       });
     }
 
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible' && getActiveToken()) {
+        pullCloudSync(false, false);
+      }
+    });
+
     renderNav();
+    updateSyncBadge();
     renderView();
+    if (getActiveToken()) {
+      pullCloudSync(false, false);
+    }
   </script>
 </body>
 </html>
