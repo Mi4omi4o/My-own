@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#FFFFFF" />
-  <title>生活资产与电子衣橱工作台</title>
+  <title>own</title>
   <style>
     * { box-sizing: border-box; }
     html, body {
@@ -72,6 +72,15 @@
       font-size: 12px;
       cursor: pointer;
     }
+    .btn-xs {
+      background: #FFFFFF;
+      color: #334155;
+      border: 1px solid #CBD5E1;
+      border-radius: 8px;
+      padding: 4px 8px;
+      font-size: 11px;
+      cursor: pointer;
+    }
     .card {
       background: #FFFFFF;
       border: 1px solid #E2E8F0;
@@ -106,6 +115,65 @@
     }
     @media (min-width: 1024px) {
       .grid-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+
+    /* 级联位置按钮与浮层面板 */
+    .cascade-wrap {
+      position: relative;
+      display: inline-block;
+    }
+    .cascade-trigger {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      width: 100%;
+      padding: 7px 11px;
+      border-radius: 10px;
+      border: 1px solid #CBD5E1;
+      background: #FFFFFF;
+      color: #0F172A;
+      font-size: 13px;
+      cursor: pointer;
+      text-align: left;
+    }
+    .cascade-trigger:hover {
+      border-color: #94A3B8;
+    }
+    .cascade-popover {
+      position: absolute;
+      left: 0;
+      top: calc(100% + 6px);
+      min-width: 240px;
+      max-width: 92vw;
+      background: #FFFFFF;
+      border: 1px solid #CBD5E1;
+      border-radius: 14px;
+      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
+      padding: 10px;
+      z-index: 80;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .cascade-opt {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 9px;
+      border: 1px solid #F1F5F9;
+      background: #F8FAFC;
+      color: #0F172A;
+      font-size: 13px;
+      cursor: pointer;
+      text-align: left;
+    }
+    .cascade-opt:hover, .cascade-opt:active {
+      background: #0F172A;
+      color: #FFFFFF;
+      border-color: #0F172A;
     }
 
     .bottom-nav {
@@ -155,8 +223,8 @@
       background: #FFFFFF;
       border-radius: 16px;
       width: 100%;
-      max-width: 640px;
-      max-height: 85dvh;
+      max-width: 680px;
+      max-height: 86dvh;
       display: flex;
       flex-direction: column;
       overflow: hidden;
@@ -221,31 +289,45 @@
       }
     });
 
-    var STORAGE_KEY = 'LIFE_WARDROBE_WORKBENCH_DATA_V1';
+    var STORAGE_KEY = 'LIFE_WARDROBE_WORKBENCH_DATA_V3';
 
-    function readData() {
-      try {
-        var raw = localStorage.getItem(STORAGE_KEY);
-        if (!raw) return { items: [], clothes: [], outfits: [], categories: null };
-        var obj = JSON.parse(raw);
-        return {
-          items: Array.isArray(obj.items) ? obj.items : [],
-          clothes: Array.isArray(obj.clothes) ? obj.clothes : [],
-          outfits: Array.isArray(obj.outfits) ? obj.outfits : [],
-          categories: obj.categories && typeof obj.categories === 'object' ? obj.categories : null
-        };
-      } catch (e) {
-        return { items: [], clothes: [], outfits: [], categories: null };
+    var DEFAULT_LOCATIONS_5 = {
+      '电脑房': {
+        '电脑桌': {
+          '左侧抽屉': {
+            '上层隔板': {
+              '数据线收纳盒': {}
+            }
+          },
+          '主机架': {}
+        }
+      },
+      '卧室': {
+        '衣柜': {
+          '左侧区': {
+            '上层隔板': {
+              '透明收纳盒': {},
+              '布艺杂物箱': {}
+            },
+            '挂衣杆': {}
+          }
+        },
+        '床头柜': {
+          '上抽屉': {
+            '常备药盒': {}
+          }
+        }
+      },
+      '客厅': {
+        '电视柜': {
+          '左侧柜门': {
+            '第二层': {
+              '数码线材盒': {}
+            }
+          }
+        }
       }
-    }
-
-    function writeData(obj) {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(obj));
-      } catch (e) {
-        alert('本地存储空间已满，请导出备份后清理部分大图片。');
-      }
-    }
+    };
 
     var DEFAULT_CATS = {
       '上装': ['短袖', '长袖', '背心', '针织衫', '卫衣'],
@@ -257,17 +339,76 @@
     };
 
     var COLORS = ['全部', '黑色', '白色', '红色', '粉色', '橙色', '黄色', '绿色', '蓝色', '紫色', '棕色', '灰色'];
+    var LEVEL_NAMES = ['一级', '二级', '三级', '四级', '五级'];
+
+    function normalizeLocationTree(rawLocs) {
+      if (!rawLocs || typeof rawLocs !== 'object') {
+        return JSON.parse(JSON.stringify(DEFAULT_LOCATIONS_5));
+      }
+      function convertNode(node, depth) {
+        if (depth >= 5) return {};
+        if (Array.isArray(node)) {
+          var obj = {};
+          node.forEach(function (item) {
+            if (typeof item === 'string' && item.trim()) obj[item.trim()] = {};
+          });
+          return obj;
+        }
+        if (node && typeof node === 'object') {
+          var out = {};
+          Object.keys(node).forEach(function (k) {
+            if (k && k.trim()) {
+              out[k.trim()] = convertNode(node[k], depth + 1);
+            }
+          });
+          return out;
+        }
+        return {};
+      }
+      return convertNode(rawLocs, 0);
+    }
+
+    function readData() {
+      try {
+        var raw = localStorage.getItem(STORAGE_KEY)
+          || localStorage.getItem('LIFE_WARDROBE_WORKBENCH_DATA_V2')
+          || localStorage.getItem('LIFE_WARDROBE_WORKBENCH_DATA_V1');
+        if (!raw) return { items: [], clothes: [], outfits: [], categories: null, locations: null };
+        var obj = JSON.parse(raw);
+        return {
+          items: Array.isArray(obj.items) ? obj.items : [],
+          clothes: Array.isArray(obj.clothes) ? obj.clothes : [],
+          outfits: Array.isArray(obj.outfits) ? obj.outfits : [],
+          categories: obj.categories && typeof obj.categories === 'object' ? obj.categories : null,
+          locations: obj.locations && typeof obj.locations === 'object' ? normalizeLocationTree(obj.locations) : null
+        };
+      } catch (e) {
+        return { items: [], clothes: [], outfits: [], categories: null, locations: null };
+      }
+    }
+
+    function writeData(obj) {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(obj));
+      } catch (e) {
+        alert('本地存储空间已满，请导出备份后清理部分大图片。');
+      }
+    }
 
     var store = readData();
+    var initialRooms = Object.keys(store.locations || DEFAULT_LOCATIONS_5);
     var state = {
       tab: 'dashboard',
       categories: store.categories || JSON.parse(JSON.stringify(DEFAULT_CATS)),
+      locations: store.locations || JSON.parse(JSON.stringify(DEFAULT_LOCATIONS_5)),
+      activeRoom: initialRooms[0] || '',
       filterMain: '全部',
       filterSub: '全部',
       filterColor: '全部',
       filterSeason: '全部',
       filterMaterial: '',
-      locFilter: '全部',
+      invDrillSegs: [],
+      invPickerOpen: false,
       statusFilter: '全部',
       pieces: [],
       selectedIdx: null
@@ -275,6 +416,7 @@
 
     function saveAll() {
       store.categories = state.categories;
+      store.locations = state.locations;
       writeData(store);
     }
 
@@ -283,6 +425,161 @@
         return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
       });
     }
+
+    function encodePath(segs) {
+      return encodeURIComponent(JSON.stringify(segs));
+    }
+    function decodePath(encoded) {
+      try {
+        var arr = JSON.parse(decodeURIComponent(encoded));
+        return Array.isArray(arr) ? arr : [];
+      } catch (e) {
+        return [];
+      }
+    }
+
+    function getNodeAt(segs) {
+      var cur = state.locations;
+      for (var i = 0; i < segs.length; i++) {
+        if (!cur || typeof cur !== 'object') return null;
+        cur = cur[segs[i]];
+      }
+      return cur;
+    }
+
+    function ensureValidActiveRoom() {
+      var rooms = Object.keys(state.locations || {});
+      if (!rooms.length) {
+        state.activeRoom = '';
+        return '';
+      }
+      if (!state.activeRoom || !state.locations[state.activeRoom]) {
+        state.activeRoom = rooms[0];
+      }
+      return state.activeRoom;
+    }
+
+    function sanitizeDrillSegs(segs) {
+      var clean = [];
+      var cur = state.locations;
+      for (var i = 0; i < Math.min(5, (segs || []).length); i++) {
+        var name = segs[i];
+        if (!name || !cur || typeof cur !== 'object' || !cur[name]) break;
+        clean.push(name);
+        cur = cur[name];
+      }
+      return clean;
+    }
+
+    function getNextStepOptions(currentSegs) {
+      var segs = sanitizeDrillSegs(currentSegs);
+      if (segs.length === 0) {
+        return Object.keys(state.locations || {});
+      }
+      if (segs.length >= 5) {
+        return [];
+      }
+      var target = getNodeAt(segs);
+      return (target && typeof target === 'object') ? Object.keys(target) : [];
+    }
+
+    // 点外部空白自动收起物品库位置浮层
+    document.addEventListener('click', function (e) {
+      if (state.invPickerOpen && !e.target.closest('#inv-cascade-wrap')) {
+        state.invPickerOpen = false;
+        renderView();
+      }
+      if (window._modalPickerOpen && !e.target.closest('#modal-cascade-wrap')) {
+        window._modalPickerOpen = false;
+        if (typeof window.renderModalCascade === 'function') window.renderModalCascade();
+      }
+    });
+
+    function toggleInvPicker(e) {
+      if (e) e.stopPropagation();
+      state.invPickerOpen = !state.invPickerOpen;
+      renderView();
+    }
+
+    // 点击某个选项后：立刻选中它并直接刷新面板内容为它的下一级选项（无需重复点开）；若无下一级则自动收起
+    function pickInvLevelOption(e, name) {
+      if (e) e.stopPropagation();
+      var nextSegs = sanitizeDrillSegs(state.invDrillSegs.concat([name]));
+      state.invDrillSegs = nextSegs;
+      var deeperOpts = getNextStepOptions(nextSegs);
+      state.invPickerOpen = deeperOpts.length > 0;
+      renderView();
+    }
+
+    function backInvLevelOption(e) {
+      if (e) e.stopPropagation();
+      state.invDrillSegs = state.invDrillSegs.slice(0, -1);
+      state.invPickerOpen = true;
+      renderView();
+    }
+
+    function resetInvLevelOption(e) {
+      if (e) e.stopPropagation();
+      state.invDrillSegs = [];
+      state.invPickerOpen = true;
+      renderView();
+    }
+
+    function closeInvPicker(e) {
+      if (e) e.stopPropagation();
+      state.invPickerOpen = false;
+      renderView();
+    }
+
+    function renderInvCascadePickerHtml() {
+      state.invDrillSegs = sanitizeDrillSegs(state.invDrillSegs);
+      var segs = state.invDrillSegs;
+      var curLabel = segs.length ? segs.join(' > ') : '全部位置';
+      var nextLvName = LEVEL_NAMES[segs.length] || '';
+      var opts = getNextStepOptions(segs);
+
+      var panelHtml = '';
+      if (state.invPickerOpen) {
+        panelHtml =
+          '<div class="cascade-popover" onclick="event.stopPropagation()">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;border-bottom:1px solid #F1F5F9;padding-bottom:6px;">' +
+              '<span style="font-size:12px;font-weight:600;color:#475569;">' +
+                (segs.length === 0 ? '请选择一级房间' : ('已选：' + esc(curLabel))) +
+              '</span>' +
+              '<div style="display:flex;gap:4px;shrink:0;">' +
+                (segs.length > 0 ? '<button class="btn-xs" onclick="backInvLevelOption(event)">← 上一级</button>' : '') +
+                (segs.length > 0 ? '<button class="btn-xs" onclick="resetInvLevelOption(event)">全部</button>' : '') +
+                '<button class="btn-xs" onclick="closeInvPicker(event)">完成</button>' +
+              '</div>' +
+            '</div>' +
+            (opts.length === 0
+              ? '<div style="font-size:12px;color:#94A3B8;padding:6px 2px;">该位置下暂无更细层级</div>'
+              : '<div style="display:flex;flex-direction:column;gap:5px;max-height:240px;overflow-y:auto;">' +
+                  opts.map(function (k) {
+                    var subOpts = getNextStepOptions(segs.concat([k]));
+                    return '<button type="button" class="cascade-opt" onclick="pickInvLevelOption(event, \'' + encodeURIComponent(k) + '\')">' +
+                      '<span>' + esc(k) + '</span>' +
+                      '<span style="font-size:11px;opacity:0.7;">' + (subOpts.length > 0 ? (nextLvName + ' ›') : '选中') + '</span>' +
+                    '</button>';
+                  }).join('') +
+                '</div>') +
+          '</div>';
+      }
+
+      return '<div id="inv-cascade-wrap" class="cascade-wrap" style="flex:1;min-width:170px;max-width:300px;">' +
+        '<button type="button" class="cascade-trigger" onclick="toggleInvPicker(event)">' +
+          '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">位置：<strong>' + esc(curLabel) + '</strong></span>' +
+          '<span style="font-size:11px;color:#64748B;">' + (state.invPickerOpen ? '▲' : '▼') + '</span>' +
+        '</button>' +
+        panelHtml +
+      '</div>';
+    }
+
+    // 包装 decodeURIComponent 防止特殊字符异常
+    var _origPickInv = pickInvLevelOption;
+    pickInvLevelOption = function (e, encodedName) {
+      _origPickInv(e, decodeURIComponent(encodedName));
+    };
 
     function renderNav() {
       var tabs = [
@@ -298,7 +595,7 @@
 
       if (sideEl) {
         sideEl.innerHTML =
-          '<div style="font-weight:700;font-size:15px;padding:6px 8px;margin-bottom:6px;">生活与衣橱工作台</div>' +
+          '<div style="font-weight:700;font-size:17px;padding:6px 8px;margin-bottom:6px;letter-spacing:0.3px;">own</div>' +
           tabs.map(function (t) {
             var active = state.tab === t.id;
             return '<button onclick="goTab(\'' + t.id + '\')" style="display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:10px;border:none;cursor:pointer;text-align:left;font-size:13px;font-weight:600;background:' +
@@ -320,11 +617,110 @@
     function goTab(tabId, opts) {
       opts = opts || {};
       if (opts.statusFilter !== undefined) state.statusFilter = opts.statusFilter;
-      if (opts.locFilter !== undefined) state.locFilter = opts.locFilter;
+      if (opts.resetLoc) {
+        state.invDrillSegs = [];
+        state.invPickerOpen = false;
+      }
       state.tab = tabId;
       renderNav();
       renderView();
       window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function renderRoomChildrenHtml(node, prefix) {
+      var depth = prefix.length;
+      if (depth >= 5 || !node || typeof node !== 'object') return '';
+      var keys = Object.keys(node);
+      var levelTitle = LEVEL_NAMES[depth];
+      var nextLevelTitle = depth < 4 ? LEVEL_NAMES[depth + 1] : '';
+
+      var bgColors = ['#F8FAFC', '#FFFFFF', '#F8FAFC', '#FFFFFF', '#F1F5F9'];
+      var bg = bgColors[depth] || '#FFFFFF';
+
+      if (depth === 4) {
+        if (keys.length === 0) {
+          return '<div style="font-size:11px;color:#94A3B8;padding-left:4px;">暂无五级细分</div>';
+        }
+        return '<div style="display:flex;flex-wrap:wrap;gap:6px;padding-top:2px;">' +
+          keys.map(function (k) {
+            var curSegs = prefix.concat([k]);
+            var pCode = encodePath(curSegs);
+            return '<span style="display:inline-flex;align-items:center;gap:4px;background:#F1F5F9;border:1px solid #CBD5E1;border-radius:8px;padding:3px 8px;font-size:12px;">' +
+              '<span style="color:#64748B;font-size:10px;">五级</span>' +
+              '<span>' + esc(k) + '</span>' +
+              '<button onclick="renameLocNode(\'' + pCode + '\')" title="改名" style="border:none;background:none;color:#475569;cursor:pointer;font-size:11px;padding:0 2px;">✎</button>' +
+              '<button onclick="delLocNode(\'' + pCode + '\')" title="删除" style="border:none;background:none;color:#DC2626;cursor:pointer;font-size:12px;padding:0 2px;">×</button>' +
+            '</span>';
+          }).join('') +
+        '</div>';
+      }
+
+      return keys.map(function (k) {
+        var curSegs = prefix.concat([k]);
+        var pCode = encodePath(curSegs);
+        var children = node[k] || {};
+        var inputId = 'loc-add-in-' + pCode;
+
+        return '<div style="background:' + bg + ';border:1px solid #E2E8F0;border-radius:11px;padding:10px;display:flex;flex-direction:column;gap:8px;margin-left:' + (depth > 1 ? '8px' : '0') + ';">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
+            '<span style="font-size:13px;font-weight:' + (depth === 1 ? '700' : '600') + ';color:#0F172A;">' +
+              '<span style="font-size:11px;color:#64748B;font-weight:500;margin-right:4px;">[' + levelTitle + ']</span>' + esc(k) +
+            '</span>' +
+            '<div style="display:flex;gap:5px;shrink:0;">' +
+              '<button class="btn-xs" onclick="renameLocNode(\'' + pCode + '\')">改名</button>' +
+              '<button class="btn-xs" style="color:#DC2626;" onclick="delLocNode(\'' + pCode + '\')">删除</button>' +
+            '</div>' +
+          '</div>' +
+          '<div style="display:flex;gap:6px;">' +
+            '<input id="' + inputId + '" type="text" placeholder="在「' + esc(k) + '」下新增' + nextLevelTitle + '位置..." style="flex:1;padding:5px 8px;border-radius:8px;border:1px solid #CBD5E1;font-size:12px;background:#FFFFFF;" />' +
+            '<button class="btn-xs" onclick="addLocChild(\'' + pCode + '\')">+ ' + nextLevelTitle + '</button>' +
+          '</div>' +
+          renderRoomChildrenHtml(children, curSegs) +
+        '</div>';
+      }).join('');
+    }
+
+    function renderActiveRoomEditorHtml() {
+      var rooms = Object.keys(state.locations || {});
+      if (!rooms.length) {
+        return '<div style="font-size:12px;color:#94A3B8;padding:8px 0;">暂无房间，先在上方输入房间名称并点击「+ 一级房间」。</div>';
+      }
+      var room = ensureValidActiveRoom();
+      var roomCode = encodePath([room]);
+      var roomChildren = state.locations[room] || {};
+      var l2InputId = 'loc-add-in-' + roomCode;
+
+      return '<div style="display:flex;flex-wrap:wrap;gap:6px;">' +
+        rooms.map(function (rName) {
+          var selected = rName === room;
+          return '<button onclick="selectActiveRoom(\'' + encodePath([rName]) + '\')" style="padding:6px 12px;border-radius:10px;border:1px solid ' +
+            (selected ? '#0F172A' : '#CBD5E1') + ';cursor:pointer;font-size:12px;font-weight:600;background:' +
+            (selected ? '#0F172A' : '#FFFFFF') + ';color:' + (selected ? '#FFFFFF' : '#334155') + ';">' + esc(rName) + '</button>';
+        }).join('') +
+      '</div>' +
+
+      '<div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px;">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
+          '<div><span style="font-size:11px;color:#64748B;">当前房间：</span><strong style="font-size:14px;">' + esc(room) + '</strong></div>' +
+          '<div style="display:flex;gap:6px;">' +
+            '<button class="btn-xs" onclick="renameLocNode(\'' + roomCode + '\')">改名</button>' +
+            '<button class="btn-xs" style="color:#DC2626;" onclick="delLocNode(\'' + roomCode + '\')">删除房间</button>' +
+          '</div>' +
+        '</div>' +
+        '<div style="display:flex;gap:6px;">' +
+          '<input id="' + l2InputId + '" type="text" placeholder="只在「' + esc(room) + '」下新增二级位置（如：电脑桌、衣柜）..." style="flex:1;padding:6px 9px;border-radius:8px;border:1px solid #CBD5E1;font-size:12px;background:#FFFFFF;" />' +
+          '<button class="btn-xs" onclick="addLocChild(\'' + roomCode + '\')">+ 二级</button>' +
+        '</div>' +
+        renderRoomChildrenHtml(roomChildren, [room]) +
+      '</div>';
+    }
+
+    function selectActiveRoom(roomCode) {
+      var segs = decodePath(roomCode);
+      if (segs.length && state.locations[segs[0]]) {
+        state.activeRoom = segs[0];
+        renderView();
+      }
     }
 
     function renderView() {
@@ -343,11 +739,11 @@
 
         mainEl.innerHTML =
           '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;">' +
-            '<div class="card-clickable" onclick="goTab(\'inventory\', { statusFilter: \'全部\', locFilter: \'全部\' })">' +
+            '<div class="card-clickable" onclick="goTab(\'inventory\', { statusFilter: \'全部\', resetLoc: true })">' +
               '<div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#64748B;"><span>居家物品</span><span>›</span></div>' +
               '<div style="font-size:22px;font-weight:700;margin-top:6px;">' + items.length + ' <span style="font-size:13px;font-weight:500;">项</span></div>' +
             '</div>' +
-            '<div class="card-clickable" onclick="goTab(\'inventory\', { statusFilter: \'待补货\', locFilter: \'全部\' })">' +
+            '<div class="card-clickable" onclick="goTab(\'inventory\', { statusFilter: \'待补货\', resetLoc: true })">' +
               '<div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#64748B;"><span>待补货提醒</span><span>›</span></div>' +
               '<div style="font-size:22px;font-weight:700;color:#D97706;margin-top:6px;">' + lowItems.length + ' <span style="font-size:13px;font-weight:500;">项</span></div>' +
             '</div>' +
@@ -361,7 +757,7 @@
             '</div>' +
           '</div>' +
 
-          '<div class="card-clickable" onclick="goTab(\'inventory\', { statusFilter: \'待补货\', locFilter: \'全部\' })">' +
+          '<div class="card-clickable" onclick="goTab(\'inventory\', { statusFilter: \'待补货\', resetLoc: true })">' +
             '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">' +
               '<span style="font-weight:700;">🛒 待补货清单</span>' +
               '<span style="font-size:12px;color:#64748B;">查看物品库 ›</span>' +
@@ -382,14 +778,20 @@
               '<div style="font-size:12px;color:#64748B;margin-top:4px;">已保存 ' + outfits.length + ' 套搭配方案</div>' +
             '</div>' +
             '<div class="card-clickable" onclick="goTab(\'more\')">' +
-              '<div style="display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:700;"><span>🗂️ 分类与备份设置</span><span>›</span></div>' +
-              '<div style="font-size:12px;color:#64748B;margin-top:4px;">自定义一/二级分类与导入导出</div>' +
+              '<div style="display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:700;"><span>🗂️ 五级位置与分类</span><span>›</span></div>' +
+              '<div style="font-size:12px;color:#64748B;margin-top:4px;">编辑一至五级位置与衣物分类</div>' +
             '</div>' +
           '</div>';
       } else if (state.tab === 'inventory') {
-        var locs = ['全部'].concat(Array.from(new Set(items.map(function (i) { return i.locationPath; }).filter(Boolean))));
+        state.invDrillSegs = sanitizeDrillSegs(state.invDrillSegs);
+        var activePrefixStr = state.invDrillSegs.join(' > ');
+
         var list = items.filter(function (i) {
-          if (state.locFilter !== '全部' && i.locationPath !== state.locFilter) return false;
+          if (activePrefixStr) {
+            var p = i.locationPath || '';
+            var matchPrefix = (p === activePrefixStr) || (p.indexOf(activePrefixStr + ' > ') === 0);
+            if (!matchPrefix) return false;
+          }
           if (state.statusFilter === '待补货') {
             return i.status === '用完' || i.status === '偏低' || Number(i.quantity) <= 0;
           }
@@ -399,12 +801,9 @@
 
         mainEl.innerHTML =
           '<div class="card" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">' +
-            '<div style="display:flex;flex-wrap:wrap;gap:8px;">' +
-              '<select onchange="state.locFilter=this.value;renderView()" style="padding:7px 10px;border-radius:10px;border:1px solid #CBD5E1;font-size:13px;background:#fff;">' +
-                locs.map(function (l) {
-                  return '<option value="' + esc(l) + '"' + (state.locFilter === l ? ' selected' : '') + '>位置：' + esc(l) + '</option>';
-                }).join('') +
-              '</select>' +
+            '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;flex:1;min-width:220px;">' +
+              renderInvCascadePickerHtml() +
+              (state.invDrillSegs.length > 0 ? '<button class="btn-xs" onclick="resetInvLevelOption(event);state.invPickerOpen=false;renderView();">重置</button>' : '') +
               '<select onchange="state.statusFilter=this.value;renderView()" style="padding:7px 10px;border-radius:10px;border:1px solid #CBD5E1;font-size:13px;background:#fff;">' +
                 ['全部', '待补货', '充足', '偏低', '用完'].map(function (st) {
                   return '<option value="' + st + '"' + (state.statusFilter === st ? ' selected' : '') + '>状态：' + st + '</option>';
@@ -561,6 +960,16 @@
           '</div>';
       } else if (state.tab === 'more') {
         mainEl.innerHTML =
+          '<div class="card" style="display:flex;flex-direction:column;gap:12px;">' +
+            '<div style="font-weight:700;">📍 居家物品位置管理（一 / 二 / 三 / 四 / 五级分类编辑）</div>' +
+            '<div style="font-size:12px;color:#64748B;">切换顶部房间标签后，下方仅显示该房间内部的二至五级选项，不会显示其他房间的选项。</div>' +
+            '<div style="display:flex;gap:8px;">' +
+              '<input id="new-loc-l1" type="text" placeholder="新增一级房间（如：电脑房、书房、厨房）" style="flex:1;padding:7px 10px;border-radius:10px;border:1px solid #CBD5E1;font-size:13px;" />' +
+              '<button class="btn-dark" onclick="addLocL1()">+ 一级房间</button>' +
+            '</div>' +
+            renderActiveRoomEditorHtml() +
+          '</div>' +
+
           '<div class="card" style="display:flex;flex-direction:column;gap:10px;">' +
             '<div style="font-weight:700;">🗂️ 自定义一 / 二级衣物分类</div>' +
             '<div style="display:flex;gap:8px;">' +
@@ -569,24 +978,27 @@
             '</div>' +
             Object.keys(state.categories).map(function (main) {
               var subs = state.categories[main] || [];
+              var mKey = encodeURIComponent(main);
               return '<div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px;">' +
                 '<div style="display:flex;justify-content:space-between;align-items:center;">' +
                   '<strong>' + esc(main) + '</strong>' +
-                  '<button class="btn-light" style="color:#DC2626;" onclick="delMainCat(\'' + esc(main) + '\')">删除大类</button>' +
+                  '<button class="btn-light" style="color:#DC2626;" onclick="delMainCat(\'' + mKey + '\')">删除大类</button>' +
                 '</div>' +
                 '<div style="display:flex;flex-wrap:wrap;gap:6px;">' +
                   subs.map(function (s) {
+                    var sKey = encodeURIComponent(s);
                     return '<span style="background:#fff;border:1px solid #CBD5E1;border-radius:8px;padding:3px 8px;font-size:12px;">' +
-                      esc(s) + ' <button onclick="delSubCat(\'' + esc(main) + '\',\'' + esc(s) + '\')" style="border:none;background:none;color:#DC2626;cursor:pointer;">×</button></span>';
+                      esc(s) + ' <button onclick="delSubCat(\'' + mKey + '\',\'' + sKey + '\')" style="border:none;background:none;color:#DC2626;cursor:pointer;">×</button></span>';
                   }).join('') +
                 '</div>' +
                 '<div style="display:flex;gap:6px;">' +
-                  '<input id="sub-in-' + esc(main) + '" type="text" placeholder="新增二级细分（如：短袖、长裤）" style="flex:1;padding:5px 8px;border-radius:8px;border:1px solid #CBD5E1;font-size:12px;" />' +
-                  '<button class="btn-light" onclick="addSubCat(\'' + esc(main) + '\')">+ 细分</button>' +
+                  '<input id="sub-in-' + mKey + '" type="text" placeholder="新增二级细分（如：短袖、长裤）" style="flex:1;padding:5px 8px;border-radius:8px;border:1px solid #CBD5E1;font-size:12px;" />' +
+                  '<button class="btn-light" onclick="addSubCat(\'' + mKey + '\')">+ 细分</button>' +
                 '</div>' +
               '</div>';
             }).join('') +
           '</div>' +
+
           '<div class="card" style="display:flex;flex-direction:column;gap:8px;">' +
             '<div style="font-weight:700;">💾 数据备份与恢复</div>' +
             '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
@@ -595,6 +1007,118 @@
             '</div>' +
           '</div>';
       }
+    }
+
+    function updateItemLocationPrefixes(oldPrefix, newPrefix) {
+      store.items.forEach(function (it) {
+        if (!it.locationPath) return;
+        if (it.locationPath === oldPrefix) {
+          it.locationPath = newPrefix;
+        } else if (it.locationPath.indexOf(oldPrefix + ' > ') === 0) {
+          it.locationPath = newPrefix + it.locationPath.slice(oldPrefix.length);
+        }
+      });
+      var curStr = state.invDrillSegs.join(' > ');
+      if (curStr === oldPrefix) {
+        state.invDrillSegs = sanitizeDrillSegs(newPrefix.split(' > '));
+      } else if (curStr && curStr.indexOf(oldPrefix + ' > ') === 0) {
+        state.invDrillSegs = sanitizeDrillSegs((newPrefix + curStr.slice(oldPrefix.length)).split(' > '));
+      }
+    }
+
+    function removeItemLocationPrefixes(prefix) {
+      store.items.forEach(function (it) {
+        if (!it.locationPath) return;
+        if (it.locationPath === prefix || it.locationPath.indexOf(prefix + ' > ') === 0) {
+          it.locationPath = '';
+        }
+      });
+      var curStr = state.invDrillSegs.join(' > ');
+      if (curStr === prefix || (curStr && curStr.indexOf(prefix + ' > ') === 0)) {
+        state.invDrillSegs = [];
+      }
+    }
+
+    function addLocL1() {
+      var inp = document.getElementById('new-loc-l1');
+      var name = (inp && inp.value || '').trim();
+      if (!name) return;
+      if (!state.locations[name]) state.locations[name] = {};
+      state.activeRoom = name;
+      saveAll();
+      renderView();
+    }
+
+    function addLocChild(parentPathEncoded) {
+      var segs = decodePath(parentPathEncoded);
+      if (segs.length === 0 || segs.length >= 5) return;
+      var inp = document.getElementById('loc-add-in-' + parentPathEncoded);
+      var childName = (inp && inp.value || '').trim();
+      if (!childName) return;
+      var targetObj = getNodeAt(segs);
+      if (!targetObj || typeof targetObj !== 'object') return;
+      if (!targetObj[childName]) targetObj[childName] = {};
+      saveAll();
+      renderView();
+    }
+
+    function renameLocNode(pathEncoded) {
+      var segs = decodePath(pathEncoded);
+      if (segs.length === 0) return;
+      var oldName = segs[segs.length - 1];
+      var levelTitle = LEVEL_NAMES[segs.length - 1] || '';
+      var nextName = prompt('修改' + levelTitle + '位置名称：', oldName);
+      if (!nextName) return;
+      nextName = nextName.trim();
+      if (!nextName || nextName === oldName) return;
+
+      var parentSegs = segs.slice(0, -1);
+      var parentObj = parentSegs.length === 0 ? state.locations : getNodeAt(parentSegs);
+      if (!parentObj || typeof parentObj !== 'object') return;
+      if (parentObj[nextName]) return alert('同级下已存在该名称');
+
+      var rebuilt = {};
+      Object.keys(parentObj).forEach(function (k) {
+        if (k === oldName) rebuilt[nextName] = parentObj[oldName];
+        else rebuilt[k] = parentObj[k];
+      });
+
+      if (parentSegs.length === 0) {
+        state.locations = rebuilt;
+        if (state.activeRoom === oldName) state.activeRoom = nextName;
+      } else {
+        var grandSegs = parentSegs.slice(0, -1);
+        var grandObj = grandSegs.length === 0 ? state.locations : getNodeAt(grandSegs);
+        grandObj[parentSegs[parentSegs.length - 1]] = rebuilt;
+      }
+
+      var oldPrefix = segs.join(' > ');
+      var newPrefix = parentSegs.concat([nextName]).join(' > ');
+      updateItemLocationPrefixes(oldPrefix, newPrefix);
+      saveAll();
+      renderView();
+    }
+
+    function delLocNode(pathEncoded) {
+      var segs = decodePath(pathEncoded);
+      if (segs.length === 0) return;
+      var name = segs[segs.length - 1];
+      var levelTitle = LEVEL_NAMES[segs.length - 1] || '';
+      if (!confirm('确定删除' + levelTitle + '位置「' + name + '」及其下级位置吗？')) return;
+
+      var parentSegs = segs.slice(0, -1);
+      var parentObj = parentSegs.length === 0 ? state.locations : getNodeAt(parentSegs);
+      if (parentObj && typeof parentObj === 'object') {
+        delete parentObj[name];
+      }
+      if (parentSegs.length === 0 && state.activeRoom === name) {
+        state.activeRoom = '';
+      }
+      removeItemLocationPrefixes(segs.join(' > '));
+      ensureValidActiveRoom();
+      state.invDrillSegs = sanitizeDrillSegs(state.invDrillSegs);
+      saveAll();
+      renderView();
     }
 
     function markRestocked(id) {
@@ -697,20 +1221,24 @@
       saveAll();
       renderView();
     }
-    function delMainCat(m) {
+    function delMainCat(mKey) {
+      var m = decodeURIComponent(mKey);
       delete state.categories[m];
       saveAll();
       renderView();
     }
-    function addSubCat(m) {
-      var inp = document.getElementById('sub-in-' + m);
+    function addSubCat(mKey) {
+      var m = decodeURIComponent(mKey);
+      var inp = document.getElementById('sub-in-' + mKey);
       var v = (inp && inp.value || '').trim();
       if (!v) return;
       if (!state.categories[m].includes(v)) state.categories[m].push(v);
       saveAll();
       renderView();
     }
-    function delSubCat(m, s) {
+    function delSubCat(mKey, sKey) {
+      var m = decodeURIComponent(mKey);
+      var s = decodeURIComponent(sKey);
       state.categories[m] = (state.categories[m] || []).filter(function (x) { return x !== s; });
       saveAll();
       renderView();
@@ -751,6 +1279,7 @@
       var r = document.getElementById('modal-root');
       r.style.display = 'none';
       r.innerHTML = '';
+      window._modalPickerOpen = false;
     }
 
     function openQuickAdd() {
@@ -782,6 +1311,10 @@
     function openItemForm(editId) {
       var ex = editId ? store.items.find(function (x) { return x.id === editId; }) : null;
       var img = ex ? (ex.image || '') : '';
+      var initPath = (ex && ex.locationPath) || state.invDrillSegs.join(' > ') || '';
+      var modalDrill = initPath ? sanitizeDrillSegs(initPath.split(' > ')) : [];
+      window._modalPickerOpen = false;
+
       var r = document.getElementById('modal-root');
       r.style.display = 'block';
       r.innerHTML =
@@ -793,7 +1326,10 @@
             '</div>' +
             '<div class="modal-scroll" style="display:flex;flex-direction:column;gap:10px;">' +
               '<label style="font-size:12px;">物品名称 *<input id="f-iname" value="' + esc(ex && ex.name || '') + '" style="width:100%;padding:8px;border:1px solid #CBD5E1;border-radius:10px;margin-top:4px;" /></label>' +
-              '<label style="font-size:12px;">存放位置<input id="f-iloc" value="' + esc(ex && ex.locationPath || '') + '" placeholder="如：卧室 > 衣柜 > 抽屉" style="width:100%;padding:8px;border:1px solid #CBD5E1;border-radius:10px;margin-top:4px;" /></label>' +
+              '<div style="font-size:12px;">快捷选择位置（点选一级后直接跳出该级下级选项）' +
+                '<div id="modal-cascade-wrap" class="cascade-wrap" style="width:100%;margin-top:4px;"></div>' +
+              '</div>' +
+              '<label style="font-size:12px;">存放位置完整路径（可手动修改）<input id="f-iloc" value="' + esc(initPath) + '" placeholder="点选上方位置自动填入，也可直接输入" style="width:100%;padding:8px;border:1px solid #CBD5E1;border-radius:10px;margin-top:4px;" /></label>' +
               '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">' +
                 '<label style="font-size:12px;">数量<input id="f-iqty" type="number" value="' + (ex ? (ex.quantity ?? 1) : 1) + '" style="width:100%;padding:8px;border:1px solid #CBD5E1;border-radius:10px;margin-top:4px;" /></label>' +
                 '<label style="font-size:12px;">单位<input id="f-iunit" value="' + esc(ex && ex.unit || '件') + '" style="width:100%;padding:8px;border:1px solid #CBD5E1;border-radius:10px;margin-top:4px;" /></label>' +
@@ -811,6 +1347,90 @@
             '</div>' +
           '</div>' +
         '</div>';
+
+      window.toggleModalCascade = function (e) {
+        if (e) e.stopPropagation();
+        window._modalPickerOpen = !window._modalPickerOpen;
+        window.renderModalCascade();
+      };
+
+      window.pickModalCascadeOpt = function (e, encodedName) {
+        if (e) e.stopPropagation();
+        var name = decodeURIComponent(encodedName);
+        modalDrill = sanitizeDrillSegs(modalDrill.concat([name]));
+        document.getElementById('f-iloc').value = modalDrill.join(' > ');
+        var deeper = getNextStepOptions(modalDrill);
+        window._modalPickerOpen = deeper.length > 0;
+        window.renderModalCascade();
+      };
+
+      window.backModalCascadeOpt = function (e) {
+        if (e) e.stopPropagation();
+        modalDrill = modalDrill.slice(0, -1);
+        document.getElementById('f-iloc').value = modalDrill.join(' > ');
+        window._modalPickerOpen = true;
+        window.renderModalCascade();
+      };
+
+      window.resetModalCascadeOpt = function (e) {
+        if (e) e.stopPropagation();
+        modalDrill = [];
+        document.getElementById('f-iloc').value = '';
+        window._modalPickerOpen = true;
+        window.renderModalCascade();
+      };
+
+      window.closeModalCascadeOpt = function (e) {
+        if (e) e.stopPropagation();
+        window._modalPickerOpen = false;
+        window.renderModalCascade();
+      };
+
+      window.renderModalCascade = function () {
+        var wrap = document.getElementById('modal-cascade-wrap');
+        if (!wrap) return;
+        modalDrill = sanitizeDrillSegs(modalDrill);
+        var label = modalDrill.length ? modalDrill.join(' > ') : '点击选择房间与下级位置';
+        var nextLv = LEVEL_NAMES[modalDrill.length] || '';
+        var opts = getNextStepOptions(modalDrill);
+
+        var pop = '';
+        if (window._modalPickerOpen) {
+          pop =
+            '<div class="cascade-popover" style="width:100%;" onclick="event.stopPropagation()">' +
+              '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;border-bottom:1px solid #F1F5F9;padding-bottom:6px;">' +
+                '<span style="font-size:12px;font-weight:600;color:#475569;">' +
+                  (modalDrill.length === 0 ? '请选择一级房间' : ('已选：' + esc(label))) +
+                '</span>' +
+                '<div style="display:flex;gap:4px;shrink:0;">' +
+                  (modalDrill.length > 0 ? '<button type="button" class="btn-xs" onclick="backModalCascadeOpt(event)">← 上一级</button>' : '') +
+                  (modalDrill.length > 0 ? '<button type="button" class="btn-xs" onclick="resetModalCascadeOpt(event)">清空</button>' : '') +
+                  '<button type="button" class="btn-xs" onclick="closeModalCascadeOpt(event)">确定</button>' +
+                '</div>' +
+              '</div>' +
+              (opts.length === 0
+                ? '<div style="font-size:12px;color:#94A3B8;padding:6px 2px;">该位置下暂无更细层级</div>'
+                : '<div style="display:flex;flex-direction:column;gap:5px;max-height:200px;overflow-y:auto;">' +
+                    opts.map(function (k) {
+                      var subOpts = getNextStepOptions(modalDrill.concat([k]));
+                      return '<button type="button" class="cascade-opt" onclick="pickModalCascadeOpt(event, \'' + encodeURIComponent(k) + '\')">' +
+                        '<span>' + esc(k) + '</span>' +
+                        '<span style="font-size:11px;opacity:0.7;">' + (subOpts.length > 0 ? (nextLv + ' ›') : '选中') + '</span>' +
+                      '</button>';
+                    }).join('') +
+                  '</div>') +
+            '</div>';
+        }
+
+        wrap.innerHTML =
+          '<button type="button" class="cascade-trigger" onclick="toggleModalCascade(event)">' +
+            '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(label) + '</span>' +
+            '<span style="font-size:11px;color:#64748B;">' + (window._modalPickerOpen ? '▲' : '▼') + '</span>' +
+          '</button>' +
+          pop;
+      };
+
+      window.renderModalCascade();
 
       document.getElementById('f-ifile').onchange = async function (e) {
         if (e.target.files[0]) img = await processPhoto(e.target.files[0], false);
@@ -933,7 +1553,7 @@
       var url = URL.createObjectURL(blob);
       var a = document.createElement('a');
       a.href = url;
-      a.download = 'workbench-backup.json';
+      a.download = 'own-backup.json';
       a.click();
       URL.revokeObjectURL(url);
     }
@@ -950,6 +1570,12 @@
           if (Array.isArray(parsed.outfits)) store.outfits = parsed.outfits;
           if (parsed.categories && typeof parsed.categories === 'object') {
             state.categories = parsed.categories;
+          }
+          if (parsed.locations && typeof parsed.locations === 'object') {
+            state.locations = normalizeLocationTree(parsed.locations);
+            ensureValidActiveRoom();
+            state.invDrillSegs = [];
+            state.invPickerOpen = false;
           }
           saveAll();
           renderView();
