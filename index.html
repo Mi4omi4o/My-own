@@ -464,4 +464,529 @@
                 mains.map(function (m) {
                   var active = state.filterMain === m;
                   return '<button onclick="state.filterMain=\'' + esc(m) + '\';state.filterSub=\'全部\';renderView();" style="padding:6px 10px;border-radius:9px;border:1px solid #CBD5E1;cursor:pointer;font-size:12px;background:' +
-                    (active ? '#0F172A' : '#FFFFFF') + ';color:' + (active ? '#FFFFFF' : '#334155') + ';">' + esc(m) + '</
+                    (active ? '#0F172A' : '#FFFFFF') + ';color:' + (active ? '#FFFFFF' : '#334155') + ';">' + esc(m) + '</button>';
+                }).join('') +
+              '</div>' +
+              '<button class="btn-dark" onclick="openClothForm()">+ 添加衣物</button>' +
+            '</div>' +
+            (subs.length > 1
+              ? '<div style="display:flex;flex-wrap:wrap;gap:6px;">' +
+                  subs.map(function (s) {
+                    var active = state.filterSub === s;
+                    return '<button onclick="state.filterSub=\'' + esc(s) + '\';renderView();" style="padding:4px 9px;border-radius:8px;border:1px solid #E2E8F0;cursor:pointer;font-size:12px;background:' +
+                      (active ? '#334155' : '#F8FAFC') + ';color:' + (active ? '#FFFFFF' : '#475569') + ';">' + esc(s) + '</button>';
+                  }).join('') +
+                '</div>'
+              : '') +
+            '<div style="display:flex;flex-wrap:wrap;gap:6px;">' +
+              COLORS.map(function (col) {
+                var active = state.filterColor === col;
+                return '<button onclick="state.filterColor=\'' + col + '\';renderView();" style="padding:4px 9px;border-radius:999px;border:1px solid #CBD5E1;cursor:pointer;font-size:12px;background:' +
+                  (active ? '#0F172A' : '#FFFFFF') + ';color:' + (active ? '#FFFFFF' : '#334155') + ';">' + col + '</button>';
+              }).join('') +
+            '</div>' +
+            '<div style="display:flex;flex-wrap:wrap;gap:8px;">' +
+              '<select onchange="state.filterSeason=this.value;renderView();" style="padding:6px 10px;border-radius:10px;border:1px solid #CBD5E1;font-size:12px;background:#fff;">' +
+                ['全部', '春', '夏', '秋', '冬', '四季'].map(function (se) {
+                  return '<option value="' + se + '"' + (state.filterSeason === se ? ' selected' : '') + '>季节：' + se + '</option>';
+                }).join('') +
+              '</select>' +
+              '<input type="text" value="' + esc(state.filterMaterial) + '" oninput="state.filterMaterial=this.value;renderView();" placeholder="按材质或名称筛选（如 棉、羊毛）" style="flex:1;min-width:160px;padding:6px 10px;border-radius:10px;border:1px solid #CBD5E1;font-size:12px;" />' +
+            '</div>' +
+          '</div>' +
+
+          '<div class="grid-cards">' +
+            (filtered.length === 0
+              ? '<div class="card" style="color:#94A3B8;font-size:13px;">没有匹配的衣物，点击「+ 添加衣物」录入。</div>'
+              : filtered.map(function (c) {
+                  var price = Number(c.price) || 0;
+                  var wears = Number(c.wearCount) || 0;
+                  return '<div class="card" style="display:flex;flex-direction:column;gap:8px;">' +
+                    (c.image ? '<img src="' + c.image + '" style="width:100%;height:160px;object-fit:contain;background:#F8FAFC;border-radius:10px;" />' : '') +
+                    '<div style="display:flex;justify-content:space-between;gap:6px;">' +
+                      '<strong style="font-size:14px;">' + esc(c.name) + '</strong>' +
+                      '<strong style="font-size:14px;">¥' + price + '</strong>' +
+                    '</div>' +
+                    '<div style="font-size:12px;color:#64748B;">' + esc(c.mainCat || '') + (c.subCat ? ' · ' + esc(c.subCat) : '') + ' · ' + esc(c.color || '') + '</div>' +
+                    '<div style="font-size:12px;color:#64748B;">材质：' + esc(c.material || '未填') + ' · 季节：' + esc(c.season || '四季') + ' · 穿 ' + wears + ' 次</div>' +
+                    '<div style="display:flex;gap:6px;border-top:1px solid #F1F5F9;padding-top:8px;">' +
+                      '<button class="btn-dark" style="flex:1;padding:6px;" onclick="wearCloth(' + c.id + ')">穿+1</button>' +
+                      '<button class="btn-light" onclick="putOnBoard(' + c.id + ')">去搭配</button>' +
+                      '<button class="btn-light" onclick="openClothForm(' + c.id + ')">编辑</button>' +
+                    '</div>' +
+                  '</div>';
+                }).join('')) +
+          '</div>';
+      } else if (state.tab === 'stylist') {
+        var sumPrice = state.pieces.reduce(function (a, b) { return a + (Number(b.price) || 0); }, 0);
+        mainEl.innerHTML =
+          '<div class="card" style="display:flex;flex-direction:column;gap:10px;">' +
+            '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">' +
+              '<div><strong>🎨 DIY 穿搭画板</strong> <span style="font-size:12px;color:#64748B;">（搭配总价 ¥' + sumPrice + '）</span></div>' +
+              '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+                '<button class="btn-light" onclick="zoomPiece(0.15)">放大</button>' +
+                '<button class="btn-light" onclick="zoomPiece(-0.15)">缩小</button>' +
+                '<button class="btn-light" onclick="delPiece()">移除选中</button>' +
+                '<button class="btn-dark" onclick="saveOutfit()">保存搭配</button>' +
+              '</div>' +
+            '</div>' +
+            '<div id="outfit-board" class="outfit-board">' +
+              state.pieces.map(function (p, idx) {
+                return '<div class="piece-item ' + (state.selectedIdx === idx ? 'active' : '') + '" data-pidx="' + idx + '" onpointerdown="startDrag(event,' + idx + ')" style="left:' + p.x + 'px;top:' + p.y + 'px;transform:scale(' + (p.scale || 1) + ');">' +
+                  (p.image
+                    ? '<img src="' + p.image + '" style="width:110px;height:110px;object-fit:contain;pointer-events:none;" />'
+                    : '<div style="background:#fff;border:1px solid #CBD5E1;padding:6px 10px;border-radius:8px;font-size:12px;">' + esc(p.name) + '</div>') +
+                '</div>';
+              }).join('') +
+            '</div>' +
+            '<div style="display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;">' +
+              clothes.map(function (c) {
+                return '<button class="btn-light" style="flex-shrink:0;" onclick="putOnBoard(' + c.id + ')">+ ' + esc(c.name) + ' (¥' + (c.price || 0) + ')</button>';
+              }).join('') +
+            '</div>' +
+          '</div>' +
+          '<div class="card">' +
+            '<div style="font-weight:700;margin-bottom:8px;">已保存的搭配（' + outfits.length + '）</div>' +
+            (outfits.length === 0
+              ? '<div style="font-size:12px;color:#94A3B8;">暂无已保存搭配</div>'
+              : outfits.map(function (o) {
+                  return '<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-top:1px solid #F1F5F9;font-size:13px;">' +
+                    '<span><strong>' + esc(o.title) + '</strong> · ¥' + (o.totalPrice || 0) + '</span>' +
+                    '<div style="display:flex;gap:6px;">' +
+                      '<button class="btn-light" onclick="loadOutfit(' + o.id + ')">载入</button>' +
+                      '<button class="btn-light" style="color:#DC2626;" onclick="delOutfit(' + o.id + ')">删除</button>' +
+                    '</div>' +
+                  '</div>';
+                }).join('')) +
+          '</div>';
+      } else if (state.tab === 'more') {
+        mainEl.innerHTML =
+          '<div class="card" style="display:flex;flex-direction:column;gap:10px;">' +
+            '<div style="font-weight:700;">🗂️ 自定义一 / 二级衣物分类</div>' +
+            '<div style="display:flex;gap:8px;">' +
+              '<input id="new-cat-name" type="text" placeholder="新一级分类（如：泳装、家居服）" style="flex:1;padding:7px 10px;border-radius:10px;border:1px solid #CBD5E1;font-size:13px;" />' +
+              '<button class="btn-dark" onclick="addMainCat()">添加大类</button>' +
+            '</div>' +
+            Object.keys(state.categories).map(function (main) {
+              var subs = state.categories[main] || [];
+              return '<div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px;">' +
+                '<div style="display:flex;justify-content:space-between;align-items:center;">' +
+                  '<strong>' + esc(main) + '</strong>' +
+                  '<button class="btn-light" style="color:#DC2626;" onclick="delMainCat(\'' + esc(main) + '\')">删除大类</button>' +
+                '</div>' +
+                '<div style="display:flex;flex-wrap:wrap;gap:6px;">' +
+                  subs.map(function (s) {
+                    return '<span style="background:#fff;border:1px solid #CBD5E1;border-radius:8px;padding:3px 8px;font-size:12px;">' +
+                      esc(s) + ' <button onclick="delSubCat(\'' + esc(main) + '\',\'' + esc(s) + '\')" style="border:none;background:none;color:#DC2626;cursor:pointer;">×</button></span>';
+                  }).join('') +
+                '</div>' +
+                '<div style="display:flex;gap:6px;">' +
+                  '<input id="sub-in-' + esc(main) + '" type="text" placeholder="新增二级细分（如：短袖、长裤）" style="flex:1;padding:5px 8px;border-radius:8px;border:1px solid #CBD5E1;font-size:12px;" />' +
+                  '<button class="btn-light" onclick="addSubCat(\'' + esc(main) + '\')">+ 细分</button>' +
+                '</div>' +
+              '</div>';
+            }).join('') +
+          '</div>' +
+          '<div class="card" style="display:flex;flex-direction:column;gap:8px;">' +
+            '<div style="font-weight:700;">💾 数据备份与恢复</div>' +
+            '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+              '<button class="btn-dark" onclick="exportBackup()">导出 JSON 备份</button>' +
+              '<label class="btn-light">导入 JSON 恢复<input type="file" accept=".json" onchange="importBackup(event)" style="display:none;" /></label>' +
+            '</div>' +
+          '</div>';
+      }
+    }
+
+    function markRestocked(id) {
+      var cur = store.items.find(function (x) { return x.id === id; });
+      if (cur) { cur.status = '充足'; cur.quantity = Math.max(1, Number(cur.quantity) || 1); saveAll(); renderView(); }
+    }
+    function changeQty(id, d) {
+      var cur = store.items.find(function (x) { return x.id === id; });
+      if (!cur) return;
+      var next = Math.max(0, (Number(cur.quantity) || 0) + d);
+      cur.quantity = next;
+      cur.status = next === 0 ? '用完' : '充足';
+      saveAll();
+      renderView();
+    }
+    function delItem(id) {
+      store.items = store.items.filter(function (x) { return x.id !== id; });
+      saveAll();
+      renderView();
+    }
+    function wearCloth(id) {
+      var cur = store.clothes.find(function (x) { return x.id === id; });
+      if (!cur) return;
+      cur.wearCount = (Number(cur.wearCount) || 0) + 1;
+      saveAll();
+      renderView();
+    }
+    function delOutfit(id) {
+      store.outfits = store.outfits.filter(function (x) { return x.id !== id; });
+      saveAll();
+      renderView();
+    }
+
+    function putOnBoard(id) {
+      var c = store.clothes.find(function (x) { return x.id === id; });
+      if (!c) return;
+      state.pieces.push({
+        name: c.name,
+        price: Number(c.price) || 0,
+        image: c.image || '',
+        x: 24 + (state.pieces.length % 4) * 24,
+        y: 24 + (state.pieces.length % 4) * 20,
+        scale: 1
+      });
+      state.selectedIdx = state.pieces.length - 1;
+      goTab('stylist');
+    }
+
+    var dragCtx = null;
+    function startDrag(e, idx) {
+      e.stopPropagation();
+      state.selectedIdx = idx;
+      var p = state.pieces[idx];
+      dragCtx = { idx: idx, sx: e.clientX, sy: e.clientY, ox: p.x, oy: p.y };
+      renderView();
+    }
+    window.addEventListener('pointermove', function (e) {
+      if (!dragCtx) return;
+      var p = state.pieces[dragCtx.idx];
+      if (!p) return;
+      p.x = Math.max(0, dragCtx.ox + (e.clientX - dragCtx.sx));
+      p.y = Math.max(0, dragCtx.oy + (e.clientY - dragCtx.sy));
+      var el = document.querySelector('.piece-item[data-pidx="' + dragCtx.idx + '"]');
+      if (el) { el.style.left = p.x + 'px'; el.style.top = p.y + 'px'; }
+    });
+    window.addEventListener('pointerup', function () { dragCtx = null; });
+
+    function zoomPiece(d) {
+      if (state.selectedIdx === null) return;
+      var p = state.pieces[state.selectedIdx];
+      p.scale = Math.min(2, Math.max(0.5, Number(((p.scale || 1) + d).toFixed(2))));
+      renderView();
+    }
+    function delPiece() {
+      if (state.selectedIdx === null) return;
+      state.pieces.splice(state.selectedIdx, 1);
+      state.selectedIdx = null;
+      renderView();
+    }
+    function saveOutfit() {
+      if (!state.pieces.length) return alert('请先添加衣服到画板');
+      var title = prompt('搭配名称：', '今日搭配') || '今日搭配';
+      var totalPrice = state.pieces.reduce(function (a, b) { return a + (Number(b.price) || 0); }, 0);
+      store.outfits.push({ id: Date.now(), title: title, piecesJson: JSON.stringify(state.pieces), totalPrice: totalPrice });
+      saveAll();
+      renderView();
+    }
+    function loadOutfit(id) {
+      var o = store.outfits.find(function (x) { return x.id === id; });
+      if (!o) return;
+      state.pieces = JSON.parse(o.piecesJson || '[]');
+      state.selectedIdx = null;
+      renderView();
+    }
+
+    function addMainCat() {
+      var v = (document.getElementById('new-cat-name').value || '').trim();
+      if (!v) return;
+      if (!state.categories[v]) state.categories[v] = [];
+      saveAll();
+      renderView();
+    }
+    function delMainCat(m) {
+      delete state.categories[m];
+      saveAll();
+      renderView();
+    }
+    function addSubCat(m) {
+      var inp = document.getElementById('sub-in-' + m);
+      var v = (inp && inp.value || '').trim();
+      if (!v) return;
+      if (!state.categories[m].includes(v)) state.categories[m].push(v);
+      saveAll();
+      renderView();
+    }
+    function delSubCat(m, s) {
+      state.categories[m] = (state.categories[m] || []).filter(function (x) { return x !== s; });
+      saveAll();
+      renderView();
+    }
+
+    function processPhoto(file, doCutout) {
+      return new Promise(function (resolve) {
+        var fr = new FileReader();
+        fr.onload = function (ev) {
+          var img = new Image();
+          img.onload = function () {
+            var maxW = 480;
+            var ratio = Math.min(1, maxW / img.width);
+            var w = Math.max(1, Math.round(img.width * ratio));
+            var h = Math.max(1, Math.round(img.height * ratio));
+            var c = document.createElement('canvas');
+            c.width = w; c.height = h;
+            var ctx = c.getContext('2d');
+            ctx.drawImage(img, 0, 0, w, h);
+            if (!doCutout) return resolve(c.toDataURL('image/jpeg', 0.75));
+            var idata = ctx.getImageData(0, 0, w, h);
+            var d = idata.data;
+            var br = d[0], bg = d[1], bb = d[2];
+            for (var i = 0; i < d.length; i += 4) {
+              var dist = Math.hypot(d[i] - br, d[i + 1] - bg, d[i + 2] - bb);
+              if (dist < 34) d[i + 3] = 0;
+            }
+            ctx.putImageData(idata, 0, 0);
+            resolve(c.toDataURL('image/png'));
+          };
+          img.src = ev.target.result;
+        };
+        fr.readAsDataURL(file);
+      });
+    }
+
+    function closeModal() {
+      var r = document.getElementById('modal-root');
+      r.style.display = 'none';
+      r.innerHTML = '';
+    }
+
+    function openQuickAdd() {
+      var r = document.getElementById('modal-root');
+      r.style.display = 'block';
+      r.innerHTML =
+        '<div class="modal-backdrop" onclick="if(event.target===this)closeModal()">' +
+          '<div class="modal-box">' +
+            '<div style="padding:14px 18px;border-bottom:1px solid #E2E8F0;display:flex;justify-content:space-between;align-items:center;">' +
+              '<strong>选择录入类型</strong>' +
+              '<button onclick="closeModal()" style="border:none;background:none;font-size:18px;cursor:pointer;">×</button>' +
+            '</div>' +
+            '<div class="modal-scroll" style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">' +
+              '<button class="card" style="text-align:left;cursor:pointer;" onclick="closeModal();openItemForm();">' +
+                '<div style="font-size:20px;">📦</div>' +
+                '<div style="font-weight:700;margin-top:6px;">物品与位置</div>' +
+                '<div style="font-size:12px;color:#64748B;">放哪里、剩多少</div>' +
+              '</button>' +
+              '<button class="card" style="text-align:left;cursor:pointer;" onclick="closeModal();openClothForm();">' +
+                '<div style="font-size:20px;">👗</div>' +
+                '<div style="font-weight:700;margin-top:6px;">衣物与搭配</div>' +
+                '<div style="font-size:12px;color:#64748B;">价格、材质、颜色、抠图</div>' +
+              '</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+    }
+
+    function openItemForm(editId) {
+      var ex = editId ? store.items.find(function (x) { return x.id === editId; }) : null;
+      var img = ex ? (ex.image || '') : '';
+      var r = document.getElementById('modal-root');
+      r.style.display = 'block';
+      r.innerHTML =
+        '<div class="modal-backdrop" onclick="if(event.target===this)closeModal()">' +
+          '<div class="modal-box">' +
+            '<div style="padding:14px 18px;border-bottom:1px solid #E2E8F0;display:flex;justify-content:space-between;align-items:center;">' +
+              '<strong>' + (ex ? '编辑物品' : '新增物品') + '</strong>' +
+              '<button onclick="closeModal()" style="border:none;background:none;font-size:18px;cursor:pointer;">×</button>' +
+            '</div>' +
+            '<div class="modal-scroll" style="display:flex;flex-direction:column;gap:10px;">' +
+              '<label style="font-size:12px;">物品名称 *<input id="f-iname" value="' + esc(ex && ex.name || '') + '" style="width:100%;padding:8px;border:1px solid #CBD5E1;border-radius:10px;margin-top:4px;" /></label>' +
+              '<label style="font-size:12px;">存放位置<input id="f-iloc" value="' + esc(ex && ex.locationPath || '') + '" placeholder="如：卧室 > 衣柜 > 抽屉" style="width:100%;padding:8px;border:1px solid #CBD5E1;border-radius:10px;margin-top:4px;" /></label>' +
+              '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">' +
+                '<label style="font-size:12px;">数量<input id="f-iqty" type="number" value="' + (ex ? (ex.quantity ?? 1) : 1) + '" style="width:100%;padding:8px;border:1px solid #CBD5E1;border-radius:10px;margin-top:4px;" /></label>' +
+                '<label style="font-size:12px;">单位<input id="f-iunit" value="' + esc(ex && ex.unit || '件') + '" style="width:100%;padding:8px;border:1px solid #CBD5E1;border-radius:10px;margin-top:4px;" /></label>' +
+                '<label style="font-size:12px;">状态<select id="f-istatus" style="width:100%;padding:8px;border:1px solid #CBD5E1;border-radius:10px;margin-top:4px;">' +
+                  ['充足', '偏低', '用完'].map(function (s) {
+                    return '<option value="' + s + '"' + ((ex && ex.status || '充足') === s ? ' selected' : '') + '>' + s + '</option>';
+                  }).join('') +
+                '</select></label>' +
+              '</div>' +
+              '<label style="font-size:12px;">照片<input id="f-ifile" type="file" accept="image/*" style="display:block;margin-top:4px;" /></label>' +
+              '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px;">' +
+                '<button class="btn-light" onclick="closeModal()">取消</button>' +
+                '<button id="f-isave" class="btn-dark">保存</button>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+
+      document.getElementById('f-ifile').onchange = async function (e) {
+        if (e.target.files[0]) img = await processPhoto(e.target.files[0], false);
+      };
+      document.getElementById('f-isave').onclick = function () {
+        var name = (document.getElementById('f-iname').value || '').trim();
+        if (!name) return alert('请填物品名称');
+        var rec = {
+          id: ex ? ex.id : Date.now(),
+          name: name,
+          locationPath: (document.getElementById('f-iloc').value || '').trim(),
+          quantity: Number(document.getElementById('f-iqty').value) || 0,
+          unit: (document.getElementById('f-iunit').value || '件').trim(),
+          status: document.getElementById('f-istatus').value,
+          image: img
+        };
+        if (ex) {
+          var idx = store.items.findIndex(function (x) { return x.id === ex.id; });
+          if (idx >= 0) store.items[idx] = rec;
+        } else {
+          store.items.push(rec);
+        }
+        saveAll();
+        closeModal();
+        renderView();
+      };
+    }
+
+    function openClothForm(editId) {
+      var ex = editId ? store.clothes.find(function (x) { return x.id === editId; }) : null;
+      var img = ex ? (ex.image || '') : '';
+      var initM = (ex && ex.mainCat) || Object.keys(state.categories)[0] || '上装';
+      var r = document.getElementById('modal-root');
+      r.style.display = 'block';
+      r.innerHTML =
+        '<div class="modal-backdrop" onclick="if(event.target===this)closeModal()">' +
+          '<div class="modal-box">' +
+            '<div style="padding:14px 18px;border-bottom:1px solid #E2E8F0;display:flex;justify-content:space-between;align-items:center;">' +
+              '<strong>' + (ex ? '编辑衣物' : '新增衣物') + '</strong>' +
+              '<button onclick="closeModal()" style="border:none;background:none;font-size:18px;cursor:pointer;">×</button>' +
+            '</div>' +
+            '<div class="modal-scroll" style="display:flex;flex-direction:column;gap:10px;">' +
+              '<label style="font-size:12px;">名称/款式 *<input id="f-cname" value="' + esc(ex && ex.name || '') + '" placeholder="如：红色纯棉短袖" style="width:100%;padding:8px;border:1px solid #CBD5E1;border-radius:10px;margin-top:4px;" /></label>' +
+              '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">' +
+                '<label style="font-size:12px;">一级分类<select id="f-cmain" onchange="syncSubSel()" style="width:100%;padding:8px;border:1px solid #CBD5E1;border-radius:10px;margin-top:4px;">' +
+                  Object.keys(state.categories).map(function (m) {
+                    return '<option value="' + esc(m) + '"' + (initM === m ? ' selected' : '') + '>' + esc(m) + '</option>';
+                  }).join('') +
+                '</select></label>' +
+                '<label style="font-size:12px;">二级细分<select id="f-csub" style="width:100%;padding:8px;border:1px solid #CBD5E1;border-radius:10px;margin-top:4px;"></select></label>' +
+              '</div>' +
+              '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">' +
+                '<label style="font-size:12px;">颜色<select id="f-ccolor" style="width:100%;padding:8px;border:1px solid #CBD5E1;border-radius:10px;margin-top:4px;">' +
+                  COLORS.filter(function (x) { return x !== '全部'; }).map(function (col) {
+                    return '<option value="' + col + '"' + ((ex && ex.color || '黑色') === col ? ' selected' : '') + '>' + col + '</option>';
+                  }).join('') +
+                '</select></label>' +
+                '<label style="font-size:12px;">价格 (¥)<input id="f-cprice" type="number" value="' + (ex && ex.price != null ? ex.price : '') + '" style="width:100%;padding:8px;border:1px solid #CBD5E1;border-radius:10px;margin-top:4px;" /></label>' +
+                '<label style="font-size:12px;">季节<select id="f-cseason" style="width:100%;padding:8px;border:1px solid #CBD5E1;border-radius:10px;margin-top:4px;">' +
+                  ['春', '夏', '秋', '冬', '四季'].map(function (se) {
+                    return '<option value="' + se + '"' + ((ex && ex.season || '四季') === se ? ' selected' : '') + '>' + se + '</option>';
+                  }).join('') +
+                '</select></label>' +
+              '</div>' +
+              '<label style="font-size:12px;">材质<input id="f-cmat" value="' + esc(ex && ex.material || '') + '" placeholder="如：棉、羊毛、牛仔" style="width:100%;padding:8px;border:1px solid #CBD5E1;border-radius:10px;margin-top:4px;" /></label>' +
+              '<label style="font-size:12px;"><input id="f-ccutout" type="checkbox" checked /> 平整背景自动去背</label>' +
+              '<input id="f-cfile" type="file" accept="image/*" />' +
+              '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px;">' +
+                '<button class="btn-light" onclick="closeModal()">取消</button>' +
+                '<button id="f-csave" class="btn-dark">保存</button>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+
+      window.syncSubSel = function () {
+        var m = document.getElementById('f-cmain').value;
+        var sel = document.getElementById('f-csub');
+        var arr = state.categories[m] || [];
+        sel.innerHTML = arr.length
+          ? arr.map(function (s) { return '<option value="' + esc(s) + '"' + (ex && ex.subCat === s ? ' selected' : '') + '>' + esc(s) + '</option>'; }).join('')
+          : '<option value="">默认</option>';
+      };
+      window.syncSubSel();
+
+      document.getElementById('f-cfile').onchange = async function (e) {
+        if (e.target.files[0]) {
+          img = await processPhoto(e.target.files[0], document.getElementById('f-ccutout').checked);
+        }
+      };
+      document.getElementById('f-csave').onclick = function () {
+        var name = (document.getElementById('f-cname').value || '').trim();
+        if (!name) return alert('请填衣物名称');
+        var rec = {
+          id: ex ? ex.id : Date.now(),
+          name: name,
+          mainCat: document.getElementById('f-cmain').value,
+          subCat: document.getElementById('f-csub').value,
+          color: document.getElementById('f-ccolor').value,
+          price: Number(document.getElementById('f-cprice').value) || 0,
+          season: document.getElementById('f-cseason').value,
+          material: (document.getElementById('f-cmat').value || '').trim(),
+          wearCount: ex ? (Number(ex.wearCount) || 0) : 0,
+          image: img
+        };
+        if (ex) {
+          var idx = store.clothes.findIndex(function (x) { return x.id === ex.id; });
+          if (idx >= 0) store.clothes[idx] = rec;
+        } else {
+          store.clothes.push(rec);
+        }
+        saveAll();
+        closeModal();
+        renderView();
+      };
+    }
+
+    function exportBackup() {
+      var blob = new Blob([JSON.stringify(store, null, 2)], { type: 'application/json' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = 'workbench-backup.json';
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    function importBackup(e) {
+      var f = e.target.files[0];
+      if (!f) return;
+      var r = new FileReader();
+      r.onload = function () {
+        try {
+          var parsed = JSON.parse(r.result);
+          if (Array.isArray(parsed.items)) store.items = parsed.items;
+          if (Array.isArray(parsed.clothes)) store.clothes = parsed.clothes;
+          if (Array.isArray(parsed.outfits)) store.outfits = parsed.outfits;
+          if (parsed.categories && typeof parsed.categories === 'object') {
+            state.categories = parsed.categories;
+          }
+          saveAll();
+          renderView();
+          alert('恢复完成');
+        } catch (err) {
+          alert('文件格式不正确');
+        }
+      };
+      r.readAsText(f);
+    }
+
+    var sInput = document.getElementById('search-input');
+    var sDrop = document.getElementById('search-results');
+    if (sInput && sDrop) {
+      sInput.addEventListener('input', function () {
+        var q = sInput.value.trim().toLowerCase();
+        if (!q) { sDrop.style.display = 'none'; return; }
+        var mItems = store.items.filter(function (i) {
+          return (i.name || '').toLowerCase().includes(q) || (i.locationPath || '').toLowerCase().includes(q);
+        });
+        var mClothes = store.clothes.filter(function (c) {
+          return (c.name || '').toLowerCase().includes(q) || (c.color || '').toLowerCase().includes(q) || (c.material || '').toLowerCase().includes(q) || (c.subCat || '').toLowerCase().includes(q);
+        });
+        var html = '';
+        mItems.forEach(function (i) {
+          html += '<div onclick="sDrop.style.display=\'none\';goTab(\'inventory\');" style="padding:8px 12px;border-bottom:1px solid #F1F5F9;cursor:pointer;font-size:12px;">📦 <strong>' + esc(i.name) + '</strong> · ' + esc(i.locationPath || '未标位置') + ' (' + (i.quantity ?? 0) + ')</div>';
+        });
+        mClothes.forEach(function (c) {
+          html += '<div onclick="sDrop.style.display=\'none\';goTab(\'wardrobe\');" style="padding:8px 12px;border-bottom:1px solid #F1F5F9;cursor:pointer;font-size:12px;">👗 <strong>' + esc(c.name) + '</strong> · ' + esc(c.color || '') + ' · ¥' + (c.price || 0) + '</div>';
+        });
+        sDrop.innerHTML = html || '<div style="padding:10px;font-size:12px;color:#94A3B8;">无匹配结果</div>';
+        sDrop.style.display = 'block';
+      });
+    }
+
+    renderNav();
+    renderView();
+  </script>
+</body>
+</html>
