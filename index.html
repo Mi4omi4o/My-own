@@ -10,6 +10,7 @@
     html, body {
       margin: 0;
       padding: 0;
+      height: auto;
       min-height: 100dvh;
       overflow-x: hidden;
       overflow-y: auto;
@@ -23,17 +24,20 @@
       display: flex;
       flex-direction: column;
       min-height: 100dvh;
-      padding-bottom: calc(110px + env(safe-area-inset-bottom));
+      padding-bottom: calc(128px + env(safe-area-inset-bottom));
     }
     @media (min-width: 768px) {
-      .app-shell { flex-direction: row; padding-bottom: 48px; }
+      .app-shell {
+        flex-direction: row;
+        padding-bottom: 64px;
+      }
     }
 
     .top-bar {
       position: sticky;
       top: 0;
       z-index: 30;
-      background: rgba(255,255,255,0.96);
+      background: rgba(255, 255, 255, 0.96);
       border-bottom: 1px solid #E2E8F0;
       padding: 12px 16px;
       display: flex;
@@ -94,8 +98,12 @@
       grid-template-columns: repeat(1, minmax(0, 1fr));
       gap: 12px;
     }
-    @media (min-width: 640px) { .grid-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-    @media (min-width: 1024px) { .grid-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    @media (min-width: 640px) {
+      .grid-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (min-width: 1024px) {
+      .grid-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
 
     .bottom-nav {
       position: fixed;
@@ -110,7 +118,9 @@
       padding-top: 6px;
       padding-bottom: calc(8px + env(safe-area-inset-bottom));
     }
-    @media (min-width: 768px) { .bottom-nav { display: none; } }
+    @media (min-width: 768px) {
+      .bottom-nav { display: none; }
+    }
 
     .side-nav { display: none; }
     @media (min-width: 768px) {
@@ -135,6 +145,8 @@
       align-items: center;
       justify-content: center;
       padding: 16px;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
     }
     .modal-box {
       background: #FFFFFF;
@@ -148,7 +160,7 @@
     }
     .modal-scroll {
       padding: 18px;
-      padding-bottom: 48px;
+      padding-bottom: 64px;
       overflow-y: auto;
       -webkit-overflow-scrolling: touch;
     }
@@ -169,11 +181,14 @@
       user-select: none;
       touch-action: none;
     }
-    .piece-item.active { outline: 2px solid #0F172A; border-radius: 8px; }
+    .piece-item.active {
+      outline: 2px solid #0F172A;
+      border-radius: 8px;
+    }
   </style>
 </head>
 <body>
-  <div id="debug-banner" style="display:none;background:#FEF2F2;color:#991B1B;border-bottom:1px solid #FECACA;padding:8px 14px;font-size:12px;"></div>
+  <div id="err-box" style="display:none;background:#FEF2F2;color:#991B1B;border-bottom:1px solid #FECACA;padding:8px 14px;font-size:12px;"></div>
 
   <div class="app-shell">
     <aside id="side-nav" class="side-nav"></aside>
@@ -196,35 +211,35 @@
 
   <script>
     window.addEventListener('error', function (e) {
-      const b = document.getElementById('debug-banner');
-      if (b) {
-        b.style.display = 'block';
-        b.textContent = '提示：' + (e.message || '脚本异常');
+      const box = document.getElementById('err-box');
+      if (box) {
+        box.style.display = 'block';
+        box.textContent = '脚本提示：' + (e.message || '未知错误');
       }
     });
 
-    const LS_KEY = 'WORKBENCH_DATA_STORE_V4';
-    function loadStoreData() {
+    const STORAGE_KEY = 'LIFE_WARDROBE_WORKBENCH_DATA_V1';
+    function readData() {
       try {
-        const raw = localStorage.getItem(LS_KEY);
+        const raw = localStorage.getItem(STORAGE_KEY);
         if (!raw) return { items: [], clothes: [], outfits: [], categories: null };
-        const parsed = JSON.parse(raw);
+        const obj = JSON.parse(raw);
         return {
-          items: Array.isArray(parsed.items) ? parsed.items : [],
-          clothes: Array.isArray(parsed.clothes) ? parsed.clothes : [],
-          outfits: Array.isArray(parsed.outfits) ? parsed.outfits : [],
-          categories: parsed.categories && typeof parsed.categories === 'object' ? parsed.categories : null
+          items: Array.isArray(obj.items) ? obj.items : [],
+          clothes: Array.isArray(obj.clothes) ? obj.clothes : [],
+          outfits: Array.isArray(obj.outfits) ? obj.outfits : [],
+          categories: obj.categories && typeof obj.categories === 'object' ? obj.categories : null
         };
-      } catch (err) {
+      } catch (e) {
         return { items: [], clothes: [], outfits: [], categories: null };
       }
     }
 
-    function saveStoreData(data) {
+    function writeData(obj) {
       try {
-        localStorage.setItem(LS_KEY, JSON.stringify(data));
-      } catch (err) {
-        alert('本地存储空间已满，建议减少单张图片大小或导出备份后清理部分记录。');
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(obj));
+      } catch (e) {
+        alert('本地存储空间已满，请导出备份后清理部分大图片。');
       }
     }
 
@@ -237,12 +252,12 @@
       '饰品': ['帽子', '包包', '围巾', '首饰']
     };
 
-    const COLOR_LIST = ['全部', '黑色', '白色', '红色', '粉色', '橙色', '黄色', '绿色', '蓝色', '紫色', '棕色', '灰色'];
+    const COLORS = ['全部', '黑色', '白色', '红色', '粉色', '橙色', '黄色', '绿色', '蓝色', '紫色', '棕色', '灰色'];
 
-    let dbData = loadStoreData();
+    let store = readData();
     const state = {
       tab: 'dashboard',
-      categories: dbData.categories || JSON.parse(JSON.stringify(DEFAULT_CATS)),
+      categories: store.categories || JSON.parse(JSON.stringify(DEFAULT_CATS)),
       filterMain: '全部',
       filterSub: '全部',
       filterColor: '全部',
@@ -254,9 +269,9 @@
       selectedIdx: null
     };
 
-    function persist() {
-      dbData.categories = state.categories;
-      saveStoreData(dbData);
+    function saveAll() {
+      store.categories = state.categories;
+      writeData(store);
     }
 
     function esc(s) {
@@ -312,9 +327,9 @@
       const mainEl = document.getElementById('main-view');
       if (!mainEl) return;
 
-      const items = dbData.items;
-      const clothes = dbData.clothes;
-      const outfits = dbData.outfits;
+      const items = store.items;
+      const clothes = store.clothes;
+      const outfits = store.outfits;
 
       if (state.tab === 'dashboard') {
         const totalVal = clothes.reduce(function (a, b) { return a + (Number(b.price) || 0); }, 0);
@@ -388,583 +403,4 @@
               '</select>' +
               '<select onchange="state.statusFilter=this.value;renderView()" style="padding:7px 10px;border-radius:10px;border:1px solid #CBD5E1;font-size:13px;background:#fff;">' +
                 ['全部', '待补货', '充足', '偏低', '用完'].map(function (st) {
-                  return '<option value="' + st + '"' + (state.statusFilter === st ? ' selected' : '') + '>状态：' + st + '</option>';
-                }).join('') +
-              '</select>' +
-            '</div>' +
-            '<button class="btn-dark" onclick="openItemForm()">+ 新增物品</button>' +
-          '</div>' +
-          '<div class="grid-cards">' +
-            (list.length === 0
-              ? '<div class="card" style="color:#94A3B8;font-size:13px;">暂无符合条件的物品，点击「+ 新增物品」添加。</div>'
-              : list.map(function (it) {
-                  return '<div class="card" style="display:flex;flex-direction:column;gap:8px;">' +
-                    '<div style="display:flex;gap:10px;align-items:center;">' +
-                      (it.image ? '<img src="' + it.image + '" style="width:52px;height:52px;object-fit:cover;border-radius:10px;border:1px solid #E2E8F0;" />' : '') +
-                      '<div style="flex:1;min-width:0;">' +
-                        '<div style="font-weight:700;font-size:14px;">' + esc(it.name) + '</div>' +
-                        '<div style="font-size:12px;color:#64748B;word-break:break-all;">📍 ' + esc(it.locationPath || '未填写位置') + '</div>' +
-                        '<div style="font-size:12px;color:#64748B;">余量：<strong>' + (Number(it.quantity) || 0) + '</strong> ' + esc(it.unit || '件') + ' · ' + esc(it.status || '充足') + '</div>' +
-                      '</div>' +
-                    '</div>' +
-                    '<div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid #F1F5F9;padding-top:8px;">' +
-                      '<div style="display:flex;gap:6px;">' +
-                        '<button class="btn-light" onclick="changeQty(' + it.id + ', -1)">-</button>' +
-                        '<button class="btn-light" onclick="changeQty(' + it.id + ', 1)">+</button>' +
-                      '</div>' +
-                      '<div style="display:flex;gap:6px;">' +
-                        '<button class="btn-light" onclick="openItemForm(' + it.id + ')">编辑</button>' +
-                        '<button class="btn-light" style="color:#DC2626;" onclick="delItem(' + it.id + ')">删除</button>' +
-                      '</div>' +
-                    '</div>' +
-                  '</div>';
-                }).join('')) +
-          '</div>';
-      } else if (state.tab === 'wardrobe') {
-        const mains = ['全部'].concat(Object.keys(state.categories));
-        const subs = state.filterMain !== '全部' && state.categories[state.filterMain]
-          ? ['全部'].concat(state.categories[state.filterMain])
-          : ['全部'];
-
-        const filtered = clothes.filter(function (c) {
-          if (state.filterMain !== '全部' && c.mainCat !== state.filterMain) return false;
-          if (state.filterSub !== '全部' && c.subCat !== state.filterSub) return false;
-          if (state.filterColor !== '全部' && c.color !== state.filterColor) return false;
-          if (state.filterSeason !== '全部' && c.season !== state.filterSeason) return false;
-          if (state.filterMaterial.trim()) {
-            const k = state.filterMaterial.trim().toLowerCase();
-            if (!(c.material || '').toLowerCase().includes(k) && !(c.name || '').toLowerCase().includes(k)) return false;
-          }
-          return true;
-        });
-
-        mainEl.innerHTML =
-          '<div class="card" style="display:flex;flex-direction:column;gap:10px;">' +
-            '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;">' +
-              '<div style="display:flex;flex-wrap:wrap;gap:6px;">' +
-                mains.map(function (m) {
-                  const active = state.filterMain === m;
-                  return '<button onclick="state.filterMain=\'' + esc(m) + '\';state.filterSub=\'全部\';renderView();" style="padding:6px 10px;border-radius:9px;border:1px solid #CBD5E1;cursor:pointer;font-size:12px;background:' +
-                    (active ? '#0F172A' : '#FFFFFF') + ';color:' + (active ? '#FFFFFF' : '#334155') + ';">' + esc(m) + '</button>';
-                }).join('') +
-              '</div>' +
-              '<button class="btn-dark" onclick="openClothForm()">+ 添加衣物</button>' +
-            '</div>' +
-            (subs.length > 1
-              ? '<div style="display:flex;flex-wrap:wrap;gap:6px;">' +
-                  subs.map(function (s) {
-                    const active = state.filterSub === s;
-                    return '<button onclick="state.filterSub=\'' + esc(s) + '\';renderView();" style="padding:4px 9px;border-radius:8px;border:1px solid #E2E8F0;cursor:pointer;font-size:12px;background:' +
-                      (active ? '#334155' : '#F8FAFC') + ';color:' + (active ? '#FFFFFF' : '#475569') + ';">' + esc(s) + '</button>';
-                  }).join('') +
-                '</div>'
-              : '') +
-            '<div style="display:flex;flex-wrap:wrap;gap:6px;">' +
-              COLOR_LIST.map(function (col) {
-                const active = state.filterColor === col;
-                return '<button onclick="state.filterColor=\'' + col + '\';renderView();" style="padding:4px 9px;border-radius:999px;border:1px solid #CBD5E1;cursor:pointer;font-size:12px;background:' +
-                  (active ? '#0F172A' : '#FFFFFF') + ';color:' + (active ? '#FFFFFF' : '#334155') + ';">' + col + '</button>';
-              }).join('') +
-            '</div>' +
-            '<div style="display:flex;flex-wrap:wrap;gap:8px;">' +
-              '<select onchange="state.filterSeason=this.value;renderView();" style="padding:6px 10px;border-radius:10px;border:1px solid #CBD5E1;font-size:12px;background:#fff;">' +
-                ['全部', '春', '夏', '秋', '冬', '四季'].map(function (se) {
-                  return '<option value="' + se + '"' + (state.filterSeason === se ? ' selected' : '') + '>季节：' + se + '</option>';
-                }).join('') +
-              '</select>' +
-              '<input type="text" value="' + esc(state.filterMaterial) + '" oninput="state.filterMaterial=this.value;renderView();" placeholder="按材质或名称筛选（如 棉、羊毛）" style="flex:1;min-width:160px;padding:6px 10px;border-radius:10px;border:1px solid #CBD5E1;font-size:12px;" />' +
-            '</div>' +
-          '</div>' +
-
-          '<div class="grid-cards">' +
-            (filtered.length === 0
-              ? '<div class="card" style="color:#94A3B8;font-size:13px;">没有匹配的衣物，点击「+ 添加衣物」录入。</div>'
-              : filtered.map(function (c) {
-                  const price = Number(c.price) || 0;
-                  const wears = Number(c.wearCount) || 0;
-                  return '<div class="card" style="display:flex;flex-direction:column;gap:8px;">' +
-                    (c.image ? '<img src="' + c.image + '" style="width:100%;height:160px;object-fit:contain;background:#F8FAFC;border-radius:10px;" />' : '') +
-                    '<div style="display:flex;justify-content:space-between;gap:6px;">' +
-                      '<strong style="font-size:14px;">' + esc(c.name) + '</strong>' +
-                      '<strong style="font-size:14px;">¥' + price + '</strong>' +
-                    '</div>' +
-                    '<div style="font-size:12px;color:#64748B;">' + esc(c.mainCat || '') + (c.subCat ? ' · ' + esc(c.subCat) : '') + ' · ' + esc(c.color || '') + '</div>' +
-                    '<div style="font-size:12px;color:#64748B;">材质：' + esc(c.material || '未填') + ' · 季节：' + esc(c.season || '四季') + ' · 穿 ' + wears + ' 次</div>' +
-                    '<div style="display:flex;gap:6px;border-top:1px solid #F1F5F9;padding-top:8px;">' +
-                      '<button class="btn-dark" style="flex:1;padding:6px;" onclick="wearCloth(' + c.id + ')">穿+1</button>' +
-                      '<button class="btn-light" onclick="putOnBoard(' + c.id + ')">去搭配</button>' +
-                      '<button class="btn-light" onclick="openClothForm(' + c.id + ')">编辑</button>' +
-                    '</div>' +
-                  '</div>';
-                }).join('')) +
-          '</div>';
-      } else if (state.tab === 'stylist') {
-        const sumPrice = state.pieces.reduce(function (a, b) { return a + (Number(b.price) || 0); }, 0);
-        mainEl.innerHTML =
-          '<div class="card" style="display:flex;flex-direction:column;gap:10px;">' +
-            '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">' +
-              '<div><strong>🎨 DIY 穿搭画板</strong> <span style="font-size:12px;color:#64748B;">（搭配总价 ¥' + sumPrice + '）</span></div>' +
-              '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
-                '<button class="btn-light" onclick="zoomPiece(0.15)">放大</button>' +
-                '<button class="btn-light" onclick="zoomPiece(-0.15)">缩小</button>' +
-                '<button class="btn-light" onclick="delPiece()">移除选中</button>' +
-                '<button class="btn-dark" onclick="saveOutfit()">保存搭配</button>' +
-              '</div>' +
-            '</div>' +
-            '<div id="outfit-board" class="outfit-board">' +
-              state.pieces.map(function (p, idx) {
-                return '<div class="piece-item ' + (state.selectedIdx === idx ? 'active' : '') + '" data-pidx="' + idx + '" onpointerdown="startDrag(event,' + idx + ')" style="left:' + p.x + 'px;top:' + p.y + 'px;transform:scale(' + (p.scale || 1) + ');">' +
-                  (p.image
-                    ? '<img src="' + p.image + '" style="width:110px;height:110px;object-fit:contain;pointer-events:none;" />'
-                    : '<div style="background:#fff;border:1px solid #CBD5E1;padding:6px 10px;border-radius:8px;font-size:12px;">' + esc(p.name) + '</div>') +
-                '</div>';
-              }).join('') +
-            '</div>' +
-            '<div style="display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;">' +
-              clothes.map(function (c) {
-                return '<button class="btn-light" style="flex-shrink:0;" onclick="putOnBoard(' + c.id + ')">+ ' + esc(c.name) + ' (¥' + (c.price || 0) + ')</button>';
-              }).join('') +
-            '</div>' +
-          '</div>' +
-          '<div class="card">' +
-            '<div style="font-weight:700;margin-bottom:8px;">已保存的搭配（' + outfits.length + '）</div>' +
-            (outfits.length === 0
-              ? '<div style="font-size:12px;color:#94A3B8;">暂无已保存搭配</div>'
-              : outfits.map(function (o) {
-                  return '<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-top:1px solid #F1F5F9;font-size:13px;">' +
-                    '<span><strong>' + esc(o.title) + '</strong> · ¥' + (o.totalPrice || 0) + '</span>' +
-                    '<div style="display:flex;gap:6px;">' +
-                      '<button class="btn-light" onclick="loadOutfit(' + o.id + ')">载入</button>' +
-                      '<button class="btn-light" style="color:#DC2626;" onclick="delOutfit(' + o.id + ')">删除</button>' +
-                    '</div>' +
-                  '</div>';
-                }).join('')) +
-          '</div>';
-      } else if (state.tab === 'more') {
-        mainEl.innerHTML =
-          '<div class="card" style="display:flex;flex-direction:column;gap:10px;">' +
-            '<div style="font-weight:700;">🗂️ 自定义一 / 二级衣物分类</div>' +
-            '<div style="display:flex;gap:8px;">' +
-              '<input id="new-cat-name" type="text" placeholder="新一级分类（如：泳装、家居服）" style="flex:1;padding:7px 10px;border-radius:10px;border:1px solid #CBD5E1;font-size:13px;" />' +
-              '<button class="btn-dark" onclick="addMainCat()">添加大类</button>' +
-            '</div>' +
-            Object.keys(state.categories).map(function (main) {
-              const subs = state.categories[main] || [];
-              return '<div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px;">' +
-                '<div style="display:flex;justify-content:space-between;align-items:center;">' +
-                  '<strong>' + esc(main) + '</strong>' +
-                  '<button class="btn-light" style="color:#DC2626;" onclick="delMainCat(\'' + esc(main) + '\')">删除大类</button>' +
-                '</div>' +
-                '<div style="display:flex;flex-wrap:wrap;gap:6px;">' +
-                  subs.map(function (s) {
-                    return '<span style="background:#fff;border:1px solid #CBD5E1;border-radius:8px;padding:3px 8px;font-size:12px;">' +
-                      esc(s) + ' <button onclick="delSubCat(\'' + esc(main) + '\',\'' + esc(s) + '\')" style="border:none;background:none;color:#DC2626;cursor:pointer;">×</button></span>';
-                  }).join('') +
-                '</div>' +
-                '<div style="display:flex;gap:6px;">' +
-                  '<input id="sub-in-' + esc(main) + '" type="text" placeholder="新增二级细分（如：短袖、长裤）" style="flex:1;padding:5px 8px;border-radius:8px;border:1px solid #CBD5E1;font-size:12px;" />' +
-                  '<button class="btn-light" onclick="addSubCat(\'' + esc(main) + '\')">+ 细分</button>' +
-                '</div>' +
-              '</div>';
-            }).join('') +
-          '</div>' +
-          '<div class="card" style="display:flex;flex-direction:column;gap:8px;">' +
-            '<div style="font-weight:700;">💾 数据备份与恢复</div>' +
-            '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
-              '<button class="btn-dark" onclick="exportBackup()">导出 JSON 备份</button>' +
-              '<label class="btn-light">导入 JSON 恢复<input type="file" accept=".json" onchange="importBackup(event)" style="display:none;" /></label>' +
-            '</div>' +
-          '</div>';
-      }
-    }
-
-    function markRestocked(id) {
-      const cur = dbData.items.find(function (x) { return x.id === id; });
-      if (cur) { cur.status = '充足'; cur.quantity = Math.max(1, Number(cur.quantity) || 1); persist(); renderView(); }
-    }
-    function changeQty(id, d) {
-      const cur = dbData.items.find(function (x) { return x.id === id; });
-      if (!cur) return;
-      const next = Math.max(0, (Number(cur.quantity) || 0) + d);
-      cur.quantity = next;
-      cur.status = next === 0 ? '用完' : '充足';
-      persist();
-      renderView();
-    }
-    function delItem(id) {
-      dbData.items = dbData.items.filter(function (x) { return x.id !== id; });
-      persist();
-      renderView();
-    }
-    function wearCloth(id) {
-      const cur = dbData.clothes.find(function (x) { return x.id === id; });
-      if (!cur) return;
-      cur.wearCount = (Number(cur.wearCount) || 0) + 1;
-      persist();
-      renderView();
-    }
-    function delOutfit(id) {
-      dbData.outfits = dbData.outfits.filter(function (x) { return x.id !== id; });
-      persist();
-      renderView();
-    }
-
-    function putOnBoard(id) {
-      const c = dbData.clothes.find(function (x) { return x.id === id; });
-      if (!c) return;
-      state.pieces.push({
-        name: c.name,
-        price: Number(c.price) || 0,
-        image: c.image || '',
-        x: 24 + (state.pieces.length % 4) * 24,
-        y: 24 + (state.pieces.length % 4) * 20,
-        scale: 1
-      });
-      state.selectedIdx = state.pieces.length - 1;
-      goTab('stylist');
-    }
-
-    let dragCtx = null;
-    function startDrag(e, idx) {
-      e.stopPropagation();
-      state.selectedIdx = idx;
-      const p = state.pieces[idx];
-      dragCtx = { idx: idx, sx: e.clientX, sy: e.clientY, ox: p.x, oy: p.y };
-      renderView();
-    }
-    window.addEventListener('pointermove', function (e) {
-      if (!dragCtx) return;
-      const p = state.pieces[dragCtx.idx];
-      if (!p) return;
-      p.x = Math.max(0, dragCtx.ox + (e.clientX - dragCtx.sx));
-      p.y = Math.max(0, dragCtx.oy + (e.clientY - dragCtx.sy));
-      const el = document.querySelector('.piece-item[data-pidx="' + dragCtx.idx + '"]');
-      if (el) { el.style.left = p.x + 'px'; el.style.top = p.y + 'px'; }
-    });
-    window.addEventListener('pointerup', function () { dragCtx = null; });
-
-    function zoomPiece(d) {
-      if (state.selectedIdx === null) return;
-      const p = state.pieces[state.selectedIdx];
-      p.scale = Math.min(2, Math.max(0.5, Number(((p.scale || 1) + d).toFixed(2))));
-      renderView();
-    }
-    function delPiece() {
-      if (state.selectedIdx === null) return;
-      state.pieces.splice(state.selectedIdx, 1);
-      state.selectedIdx = null;
-      renderView();
-    }
-    function saveOutfit() {
-      if (!state.pieces.length) return alert('请先添加衣服到画板');
-      const title = prompt('搭配名称：', '今日搭配') || '今日搭配';
-      const totalPrice = state.pieces.reduce(function (a, b) { return a + (Number(b.price) || 0); }, 0);
-      dbData.outfits.push({ id: Date.now(), title: title, piecesJson: JSON.stringify(state.pieces), totalPrice: totalPrice });
-      persist();
-      renderView();
-    }
-    function loadOutfit(id) {
-      const o = dbData.outfits.find(function (x) { return x.id === id; });
-      if (!o) return;
-      state.pieces = JSON.parse(o.piecesJson || '[]');
-      state.selectedIdx = null;
-      renderView();
-    }
-
-    function addMainCat() {
-      const v = (document.getElementById('new-cat-name').value || '').trim();
-      if (!v) return;
-      if (!state.categories[v]) state.categories[v] = [];
-      persist();
-      renderView();
-    }
-    function delMainCat(m) {
-      delete state.categories[m];
-      persist();
-      renderView();
-    }
-    function addSubCat(m) {
-      const inp = document.getElementById('sub-in-' + m);
-      const v = (inp && inp.value || '').trim();
-      if (!v) return;
-      if (!state.categories[m].includes(v)) state.categories[m].push(v);
-      persist();
-      renderView();
-    }
-    function delSubCat(m, s) {
-      state.categories[m] = (state.categories[m] || []).filter(function (x) { return x !== s; });
-      persist();
-      renderView();
-    }
-
-    function processPhoto(file, doCutout) {
-      return new Promise(function (resolve) {
-        const fr = new FileReader();
-        fr.onload = function (ev) {
-          const img = new Image();
-          img.onload = function () {
-            const maxW = 480;
-            const ratio = Math.min(1, maxW / img.width);
-            const w = Math.max(1, Math.round(img.width * ratio));
-            const h = Math.max(1, Math.round(img.height * ratio));
-            const c = document.createElement('canvas');
-            c.width = w; c.height = h;
-            const ctx = c.getContext('2d');
-            ctx.drawImage(img, 0, 0, w, h);
-            if (!doCutout) return resolve(c.toDataURL('image/jpeg', 0.75));
-            const idata = ctx.getImageData(0, 0, w, h);
-            const d = idata.data;
-            const br = d[0], bg = d[1], bb = d[2];
-            for (let i = 0; i < d.length; i += 4) {
-              const dist = Math.hypot(d[i] - br, d[i + 1] - bg, d[i + 2] - bb);
-              if (dist < 34) d[i + 3] = 0;
-            }
-            ctx.putImageData(idata, 0, 0);
-            resolve(c.toDataURL('image/png'));
-          };
-          img.src = ev.target.result;
-        };
-        fr.readAsDataURL(file);
-      });
-    }
-
-    function closeModal() {
-      const r = document.getElementById('modal-root');
-      r.style.display = 'none';
-      r.innerHTML = '';
-    }
-
-    function openQuickAdd() {
-      const r = document.getElementById('modal-root');
-      r.style.display = 'block';
-      r.innerHTML =
-        '<div class="modal-backdrop" onclick="if(event.target===this)closeModal()">' +
-          '<div class="modal-box">' +
-            '<div style="padding:14px 18px;border-bottom:1px solid #E2E8F0;display:flex;justify-content:space-between;align-items:center;">' +
-              '<strong>选择录入类型</strong>' +
-              '<button onclick="closeModal()" style="border:none;background:none;font-size:18px;cursor:pointer;">×</button>' +
-            '</div>' +
-            '<div class="modal-scroll" style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">' +
-              '<button class="card" style="text-align:left;cursor:pointer;" onclick="closeModal();openItemForm();">' +
-                '<div style="font-size:20px;">📦</div>' +
-                '<div style="font-weight:700;margin-top:6px;">物品与位置</div>' +
-                '<div style="font-size:12px;color:#64748B;">放哪里、剩多少</div>' +
-              '</button>' +
-              '<button class="card" style="text-align:left;cursor:pointer;" onclick="closeModal();openClothForm();">' +
-                '<div style="font-size:20px;">👗</div>' +
-                '<div style="font-weight:700;margin-top:6px;">衣物与搭配</div>' +
-                '<div style="font-size:12px;color:#64748B;">价格、材质、颜色、抠图</div>' +
-              '</button>' +
-            '</div>' +
-          '</div>' +
-        '</div>';
-    }
-
-    function openItemForm(editId) {
-      const ex = editId ? dbData.items.find(function (x) { return x.id === editId; }) : null;
-      let img = ex ? (ex.image || '') : '';
-      const r = document.getElementById('modal-root');
-      r.style.display = 'block';
-      r.innerHTML =
-        '<div class="modal-backdrop" onclick="if(event.target===this)closeModal()">' +
-          '<div class="modal-box">' +
-            '<div style="padding:14px 18px;border-bottom:1px solid #E2E8F0;display:flex;justify-content:space-between;align-items:center;">' +
-              '<strong>' + (ex ? '编辑物品' : '新增物品') + '</strong>' +
-              '<button onclick="closeModal()" style="border:none;background:none;font-size:18px;cursor:pointer;">×</button>' +
-            '</div>' +
-            '<div class="modal-scroll" style="display:flex;flex-direction:column;gap:10px;">' +
-              '<label style="font-size:12px;">物品名称 *<input id="f-iname" value="' + esc(ex && ex.name || '') + '" style="width:100%;padding:8px;border:1px solid #CBD5E1;border-radius:10px;margin-top:4px;" /></label>' +
-              '<label style="font-size:12px;">存放位置<input id="f-iloc" value="' + esc(ex && ex.locationPath || '') + '" placeholder="如：卧室 > 衣柜 > 抽屉" style="width:100%;padding:8px;border:1px solid #CBD5E1;border-radius:10px;margin-top:4px;" /></label>' +
-              '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">' +
-                '<label style="font-size:12px;">数量<input id="f-iqty" type="number" value="' + (ex ? (ex.quantity ?? 1) : 1) + '" style="width:100%;padding:8px;border:1px solid #CBD5E1;border-radius:10px;margin-top:4px;" /></label>' +
-                '<label style="font-size:12px;">单位<input id="f-iunit" value="' + esc(ex && ex.unit || '件') + '" style="width:100%;padding:8px;border:1px solid #CBD5E1;border-radius:10px;margin-top:4px;" /></label>' +
-                '<label style="font-size:12px;">状态<select id="f-istatus" style="width:100%;padding:8px;border:1px solid #CBD5E1;border-radius:10px;margin-top:4px;">' +
-                  ['充足', '偏低', '用完'].map(function (s) {
-                    return '<option value="' + s + '"' + ((ex && ex.status || '充足') === s ? ' selected' : '') + '>' + s + '</option>';
-                  }).join('') +
-                '</select></label>' +
-              '</div>' +
-              '<label style="font-size:12px;">照片<input id="f-ifile" type="file" accept="image/*" style="display:block;margin-top:4px;" /></label>' +
-              '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px;">' +
-                '<button class="btn-light" onclick="closeModal()">取消</button>' +
-                '<button id="f-isave" class="btn-dark">保存</button>' +
-              '</div>' +
-            '</div>' +
-          '</div>' +
-        '</div>';
-
-      document.getElementById('f-ifile').onchange = async function (e) {
-        if (e.target.files[0]) img = await processPhoto(e.target.files[0], false);
-      };
-      document.getElementById('f-isave').onclick = function () {
-        const name = (document.getElementById('f-iname').value || '').trim();
-        if (!name) return alert('请填物品名称');
-        const rec = {
-          id: ex ? ex.id : Date.now(),
-          name: name,
-          locationPath: (document.getElementById('f-iloc').value || '').trim(),
-          quantity: Number(document.getElementById('f-iqty').value) || 0,
-          unit: (document.getElementById('f-iunit').value || '件').trim(),
-          status: document.getElementById('f-istatus').value,
-          image: img
-        };
-        if (ex) {
-          const idx = dbData.items.findIndex(function (x) { return x.id === ex.id; });
-          if (idx >= 0) dbData.items[idx] = rec;
-        } else {
-          dbData.items.push(rec);
-        }
-        persist();
-        closeModal();
-        renderView();
-      };
-    }
-
-    function openClothForm(editId) {
-      const ex = editId ? dbData.clothes.find(function (x) { return x.id === editId; }) : null;
-      let img = ex ? (ex.image || '') : '';
-      const initM = (ex && ex.mainCat) || Object.keys(state.categories)[0] || '上装';
-      const r = document.getElementById('modal-root');
-      r.style.display = 'block';
-      r.innerHTML =
-        '<div class="modal-backdrop" onclick="if(event.target===this)closeModal()">' +
-          '<div class="modal-box">' +
-            '<div style="padding:14px 18px;border-bottom:1px solid #E2E8F0;display:flex;justify-content:space-between;align-items:center;">' +
-              '<strong>' + (ex ? '编辑衣物' : '新增衣物') + '</strong>' +
-              '<button onclick="closeModal()" style="border:none;background:none;font-size:18px;cursor:pointer;">×</button>' +
-            '</div>' +
-            '<div class="modal-scroll" style="display:flex;flex-direction:column;gap:10px;">' +
-              '<label style="font-size:12px;">名称/款式 *<input id="f-cname" value="' + esc(ex && ex.name || '') + '" placeholder="如：红色纯棉短袖" style="width:100%;padding:8px;border:1px solid #CBD5E1;border-radius:10px;margin-top:4px;" /></label>' +
-              '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">' +
-                '<label style="font-size:12px;">一级分类<select id="f-cmain" onchange="syncSubSel()" style="width:100%;padding:8px;border:1px solid #CBD5E1;border-radius:10px;margin-top:4px;">' +
-                  Object.keys(state.categories).map(function (m) {
-                    return '<option value="' + esc(m) + '"' + (initM === m ? ' selected' : '') + '>' + esc(m) + '</option>';
-                  }).join('') +
-                '</select></label>' +
-                '<label style="font-size:12px;">二级细分<select id="f-csub" style="width:100%;padding:8px;border:1px solid #CBD5E1;border-radius:10px;margin-top:4px;"></select></label>' +
-              '</div>' +
-              '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">' +
-                '<label style="font-size:12px;">颜色<select id="f-ccolor" style="width:100%;padding:8px;border:1px solid #CBD5E1;border-radius:10px;margin-top:4px;">' +
-                  COLOR_LIST.filter(function (x) { return x !== '全部'; }).map(function (col) {
-                    return '<option value="' + col + '"' + ((ex && ex.color || '黑色') === col ? ' selected' : '') + '>' + col + '</option>';
-                  }).join('') +
-                '</select></label>' +
-                '<label style="font-size:12px;">价格 (¥)<input id="f-cprice" type="number" value="' + (ex && ex.price != null ? ex.price : '') + '" style="width:100%;padding:8px;border:1px solid #CBD5E1;border-radius:10px;margin-top:4px;" /></label>' +
-                '<label style="font-size:12px;">季节<select id="f-cseason" style="width:100%;padding:8px;border:1px solid #CBD5E1;border-radius:10px;margin-top:4px;">' +
-                  ['春', '夏', '秋', '冬', '四季'].map(function (se) {
-                    return '<option value="' + se + '"' + ((ex && ex.season || '四季') === se ? ' selected' : '') + '>' + se + '</option>';
-                  }).join('') +
-                '</select></label>' +
-              '</div>' +
-              '<label style="font-size:12px;">材质<input id="f-cmat" value="' + esc(ex && ex.material || '') + '" placeholder="如：棉、羊毛、牛仔" style="width:100%;padding:8px;border:1px solid #CBD5E1;border-radius:10px;margin-top:4px;" /></label>' +
-              '<label style="font-size:12px;"><input id="f-ccutout" type="checkbox" checked /> 平整背景自动去背</label>' +
-              '<input id="f-cfile" type="file" accept="image/*" />' +
-              '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px;">' +
-                '<button class="btn-light" onclick="closeModal()">取消</button>' +
-                '<button id="f-csave" class="btn-dark">保存</button>' +
-              '</div>' +
-            '</div>' +
-          '</div>' +
-        '</div>';
-
-      window.syncSubSel = function () {
-        const m = document.getElementById('f-cmain').value;
-        const sel = document.getElementById('f-csub');
-        const arr = state.categories[m] || [];
-        sel.innerHTML = arr.length
-          ? arr.map(function (s) { return '<option value="' + esc(s) + '"' + (ex && ex.subCat === s ? ' selected' : '') + '>' + esc(s) + '</option>'; }).join('')
-          : '<option value="">默认</option>';
-      };
-      window.syncSubSel();
-
-      document.getElementById('f-cfile').onchange = async function (e) {
-        if (e.target.files[0]) {
-          img = await processPhoto(e.target.files[0], document.getElementById('f-ccutout').checked);
-        }
-      };
-      document.getElementById('f-csave').onclick = function () {
-        const name = (document.getElementById('f-cname').value || '').trim();
-        if (!name) return alert('请填衣物名称');
-        const rec = {
-          id: ex ? ex.id : Date.now(),
-          name: name,
-          mainCat: document.getElementById('f-cmain').value,
-          subCat: document.getElementById('f-csub').value,
-          color: document.getElementById('f-ccolor').value,
-          price: Number(document.getElementById('f-cprice').value) || 0,
-          season: document.getElementById('f-cseason').value,
-          material: (document.getElementById('f-cmat').value || '').trim(),
-          wearCount: ex ? (Number(ex.wearCount) || 0) : 0,
-          image: img
-        };
-        if (ex) {
-          const idx = dbData.clothes.findIndex(function (x) { return x.id === ex.id; });
-          if (idx >= 0) dbData.clothes[idx] = rec;
-        } else {
-          dbData.clothes.push(rec);
-        }
-        persist();
-        closeModal();
-        renderView();
-      };
-    }
-
-    function exportBackup() {
-      const blob = new Blob([JSON.stringify(dbData, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'workbench-backup.json';
-      a.click();
-      URL.revokeObjectURL(url);
-    }
-
-    function importBackup(e) {
-      const f = e.target.files[0];
-      if (!f) return;
-      const r = new FileReader();
-      r.onload = function () {
-        try {
-          const parsed = JSON.parse(r.result);
-          if (Array.isArray(parsed.items)) dbData.items = parsed.items;
-          if (Array.isArray(parsed.clothes)) dbData.clothes = parsed.clothes;
-          if (Array.isArray(parsed.outfits)) dbData.outfits = parsed.outfits;
-          if (parsed.categories && typeof parsed.categories === 'object') {
-            state.categories = parsed.categories;
-          }
-          persist();
-          renderView();
-          alert('恢复完成');
-        } catch (err) {
-          alert('文件格式不正确');
-        }
-      };
-      r.readAsText(f);
-    }
-
-    const sInput = document.getElementById('search-input');
-    const sDrop = document.getElementById('search-results');
-    if (sInput && sDrop) {
-      sInput.addEventListener('input', function () {
-        const q = sInput.value.trim().toLowerCase();
-        if (!q) { sDrop.style.display = 'none'; return; }
-        const mItems = dbData.items.filter(function (i) {
-          return (i.name || '').toLowerCase().includes(q) || (i.locationPath || '').toLowerCase().includes(q);
-        });
-        const mClothes = dbData.clothes.filter(function (c) {
-          return (c.name || '').toLowerCase().includes(q) || (c.color || '').toLowerCase().includes(q) || (c.material || '').toLowerCase().includes(q) || (c.subCat || '').toLowerCase().includes(q);
-        });
-        let html = '';
-        mItems.forEach(function (i) {
-          html += '<div onclick="sDrop.style.display=\'none\';goTab(\'inventory\');" style="padding:8px 12px;border-bottom:1px solid #F1F5F9;cursor:pointer;font-size:12px;">📦 <strong>' + esc(i.name) + '</strong> · ' + esc(i.locationPath || '未标位置') + ' (' + (i.quantity ?? 0) + ')</div>';
-        });
-        mClothes.forEach(function (c) {
-          html += '<div onclick="sDrop.style.display=\'none\';goTab(\'wardrobe\');" style="padding:8px 12px;border-bottom:1px solid #F1F5F9;cursor:pointer;font-size:12px;">👗 <strong>' + esc(c.name) + '</strong> · ' + esc(c.color || '') + ' · ¥' + (c.price || 0) + '</div>';
-        });
-        sDrop.innerHTML = html || '<div style="padding:10px;font-size:12px;color:#94A3B8;">无匹配结果</div>';
-        sDrop.style.display = 'block';
-      });
-    }
-
-    renderNav();
-    renderView
+                  return '<option value="' + st + '"' + (state.statusFilter === st ? ' selected' : '') + '>状态：' + st +
