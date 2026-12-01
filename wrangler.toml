@@ -1,0 +1,11 @@
+name = "my-own"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[assets]
+directory = "."
+binding = "ASSETS"
+
+[[kv_namespaces]]
+binding = "OWN_KV"
+id = "6183afd7b56c4248bbb7897812c3291a"
