@@ -17,7 +17,7 @@
       -webkit-overflow-scrolling: touch;
       background-color: #F8FAFC;
       color: #0F172A;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
     }
 
     .app-shell {
@@ -84,9 +84,12 @@
       border-radius: 16px;
       padding: 16px;
       cursor: pointer;
-      transition: transform 0.12s ease, border-color 0.15s ease;
       user-select: none;
       -webkit-tap-highlight-color: transparent;
+      transition: transform 0.12s ease, border-color 0.15s ease, background-color 0.15s ease;
+    }
+    .card-clickable:hover {
+      border-color: #94A3B8;
     }
     .card-clickable:active {
       transform: scale(0.98);
@@ -211,19 +214,20 @@
 
   <script>
     window.addEventListener('error', function (e) {
-      const box = document.getElementById('err-box');
+      var box = document.getElementById('err-box');
       if (box) {
         box.style.display = 'block';
         box.textContent = '脚本提示：' + (e.message || '未知错误');
       }
     });
 
-    const STORAGE_KEY = 'LIFE_WARDROBE_WORKBENCH_DATA_V1';
+    var STORAGE_KEY = 'LIFE_WARDROBE_WORKBENCH_DATA_V1';
+
     function readData() {
       try {
-        const raw = localStorage.getItem(STORAGE_KEY);
+        var raw = localStorage.getItem(STORAGE_KEY);
         if (!raw) return { items: [], clothes: [], outfits: [], categories: null };
-        const obj = JSON.parse(raw);
+        var obj = JSON.parse(raw);
         return {
           items: Array.isArray(obj.items) ? obj.items : [],
           clothes: Array.isArray(obj.clothes) ? obj.clothes : [],
@@ -243,7 +247,7 @@
       }
     }
 
-    const DEFAULT_CATS = {
+    var DEFAULT_CATS = {
       '上装': ['短袖', '长袖', '背心', '针织衫', '卫衣'],
       '下装': ['长裤', '短裤', '半身裙', '牛仔裤'],
       '套装': ['运动套装', '休闲套装'],
@@ -252,10 +256,10 @@
       '饰品': ['帽子', '包包', '围巾', '首饰']
     };
 
-    const COLORS = ['全部', '黑色', '白色', '红色', '粉色', '橙色', '黄色', '绿色', '蓝色', '紫色', '棕色', '灰色'];
+    var COLORS = ['全部', '黑色', '白色', '红色', '粉色', '橙色', '黄色', '绿色', '蓝色', '紫色', '棕色', '灰色'];
 
-    let store = readData();
-    const state = {
+    var store = readData();
+    var state = {
       tab: 'dashboard',
       categories: store.categories || JSON.parse(JSON.stringify(DEFAULT_CATS)),
       filterMain: '全部',
@@ -281,7 +285,7 @@
     }
 
     function renderNav() {
-      const tabs = [
+      var tabs = [
         { id: 'dashboard', name: '总览', icon: '📊' },
         { id: 'inventory', name: '物品库', icon: '📦' },
         { id: 'wardrobe', name: '衣橱', icon: '👗' },
@@ -289,14 +293,14 @@
         { id: 'more', name: '设置/清单', icon: '⚙️' }
       ];
 
-      const sideEl = document.getElementById('side-nav');
-      const bottomEl = document.getElementById('bottom-nav');
+      var sideEl = document.getElementById('side-nav');
+      var bottomEl = document.getElementById('bottom-nav');
 
       if (sideEl) {
         sideEl.innerHTML =
           '<div style="font-weight:700;font-size:15px;padding:6px 8px;margin-bottom:6px;">生活与衣橱工作台</div>' +
           tabs.map(function (t) {
-            const active = state.tab === t.id;
+            var active = state.tab === t.id;
             return '<button onclick="goTab(\'' + t.id + '\')" style="display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:10px;border:none;cursor:pointer;text-align:left;font-size:13px;font-weight:600;background:' +
               (active ? '#0F172A' : 'transparent') + ';color:' + (active ? '#FFFFFF' : '#475569') + ';">' +
               '<span>' + t.icon + '</span><span>' + t.name + '</span></button>';
@@ -305,7 +309,7 @@
 
       if (bottomEl) {
         bottomEl.innerHTML = tabs.map(function (t) {
-          const active = state.tab === t.id;
+          var active = state.tab === t.id;
           return '<button onclick="goTab(\'' + t.id + '\')" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;background:none;border:none;cursor:pointer;padding:4px 0;color:' +
             (active ? '#0F172A' : '#64748B') + ';font-weight:' + (active ? '700' : '400') + ';font-size:11px;">' +
             '<span style="font-size:16px;line-height:1;">' + t.icon + '</span><span>' + t.name + '</span></button>';
@@ -324,16 +328,16 @@
     }
 
     function renderView() {
-      const mainEl = document.getElementById('main-view');
+      var mainEl = document.getElementById('main-view');
       if (!mainEl) return;
 
-      const items = store.items;
-      const clothes = store.clothes;
-      const outfits = store.outfits;
+      var items = store.items;
+      var clothes = store.clothes;
+      var outfits = store.outfits;
 
       if (state.tab === 'dashboard') {
-        const totalVal = clothes.reduce(function (a, b) { return a + (Number(b.price) || 0); }, 0);
-        const lowItems = items.filter(function (i) {
+        var totalVal = clothes.reduce(function (a, b) { return a + (Number(b.price) || 0); }, 0);
+        var lowItems = items.filter(function (i) {
           return i.status === '用完' || i.status === '偏低' || Number(i.quantity) <= 0;
         });
 
@@ -383,8 +387,8 @@
             '</div>' +
           '</div>';
       } else if (state.tab === 'inventory') {
-        const locs = ['全部'].concat(Array.from(new Set(items.map(function (i) { return i.locationPath; }).filter(Boolean))));
-        const list = items.filter(function (i) {
+        var locs = ['全部'].concat(Array.from(new Set(items.map(function (i) { return i.locationPath; }).filter(Boolean))));
+        var list = items.filter(function (i) {
           if (state.locFilter !== '全部' && i.locationPath !== state.locFilter) return false;
           if (state.statusFilter === '待补货') {
             return i.status === '用完' || i.status === '偏低' || Number(i.quantity) <= 0;
@@ -403,4 +407,61 @@
               '</select>' +
               '<select onchange="state.statusFilter=this.value;renderView()" style="padding:7px 10px;border-radius:10px;border:1px solid #CBD5E1;font-size:13px;background:#fff;">' +
                 ['全部', '待补货', '充足', '偏低', '用完'].map(function (st) {
-                  return '<option value="' + st + '"' + (state.statusFilter === st ? ' selected' : '') + '>状态：' + st +
+                  return '<option value="' + st + '"' + (state.statusFilter === st ? ' selected' : '') + '>状态：' + st + '</option>';
+                }).join('') +
+              '</select>' +
+            '</div>' +
+            '<button class="btn-dark" onclick="openItemForm()">+ 新增物品</button>' +
+          '</div>' +
+          '<div class="grid-cards">' +
+            (list.length === 0
+              ? '<div class="card" style="color:#94A3B8;font-size:13px;">暂无符合条件的物品，点击「+ 新增物品」添加。</div>'
+              : list.map(function (it) {
+                  return '<div class="card" style="display:flex;flex-direction:column;gap:8px;">' +
+                    '<div style="display:flex;gap:10px;align-items:center;">' +
+                      (it.image ? '<img src="' + it.image + '" style="width:52px;height:52px;object-fit:cover;border-radius:10px;border:1px solid #E2E8F0;" />' : '') +
+                      '<div style="flex:1;min-width:0;">' +
+                        '<div style="font-weight:700;font-size:14px;">' + esc(it.name) + '</div>' +
+                        '<div style="font-size:12px;color:#64748B;word-break:break-all;">📍 ' + esc(it.locationPath || '未填写位置') + '</div>' +
+                        '<div style="font-size:12px;color:#64748B;">余量：<strong>' + (Number(it.quantity) || 0) + '</strong> ' + esc(it.unit || '件') + ' · ' + esc(it.status || '充足') + '</div>' +
+                      '</div>' +
+                    '</div>' +
+                    '<div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid #F1F5F9;padding-top:8px;">' +
+                      '<div style="display:flex;gap:6px;">' +
+                        '<button class="btn-light" onclick="changeQty(' + it.id + ', -1)">-</button>' +
+                        '<button class="btn-light" onclick="changeQty(' + it.id + ', 1)">+</button>' +
+                      '</div>' +
+                      '<div style="display:flex;gap:6px;">' +
+                        '<button class="btn-light" onclick="openItemForm(' + it.id + ')">编辑</button>' +
+                        '<button class="btn-light" style="color:#DC2626;" onclick="delItem(' + it.id + ')">删除</button>' +
+                      '</div>' +
+                    '</div>' +
+                  '</div>';
+                }).join('')) +
+          '</div>';
+      } else if (state.tab === 'wardrobe') {
+        var mains = ['全部'].concat(Object.keys(state.categories));
+        var subs = state.filterMain !== '全部' && state.categories[state.filterMain]
+          ? ['全部'].concat(state.categories[state.filterMain])
+          : ['全部'];
+
+        var filtered = clothes.filter(function (c) {
+          if (state.filterMain !== '全部' && c.mainCat !== state.filterMain) return false;
+          if (state.filterSub !== '全部' && c.subCat !== state.filterSub) return false;
+          if (state.filterColor !== '全部' && c.color !== state.filterColor) return false;
+          if (state.filterSeason !== '全部' && c.season !== state.filterSeason) return false;
+          if (state.filterMaterial.trim()) {
+            var k = state.filterMaterial.trim().toLowerCase();
+            if (!(c.material || '').toLowerCase().includes(k) && !(c.name || '').toLowerCase().includes(k)) return false;
+          }
+          return true;
+        });
+
+        mainEl.innerHTML =
+          '<div class="card" style="display:flex;flex-direction:column;gap:10px;">' +
+            '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;">' +
+              '<div style="display:flex;flex-wrap:wrap;gap:6px;">' +
+                mains.map(function (m) {
+                  var active = state.filterMain === m;
+                  return '<button onclick="state.filterMain=\'' + esc(m) + '\';state.filterSub=\'全部\';renderView();" style="padding:6px 10px;border-radius:9px;border:1px solid #CBD5E1;cursor:pointer;font-size:12px;background:' +
+                    (active ? '#0F172A' : '#FFFFFF') + ';color:' + (active ? '#FFFFFF' : '#334155') + ';">' + esc(m) + '</
