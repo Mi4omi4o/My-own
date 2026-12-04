@@ -3375,6 +3375,31 @@
         '</div>';
     }
 
+    function parseLocationPathSegments(rawPath) {
+      if (!rawPath) return [];
+      return String(rawPath)
+        .split(/[\s>》→›»\/\\|,，、。\.·:：;；\-—_~+]+/)
+        .map(function (s) { return s.trim(); })
+        .filter(Boolean)
+        .slice(0, 5);
+    }
+
+    function normalizeAndEnsureLocationPath(scName, locPath) {
+      var parts = parseLocationPathSegments(locPath);
+      if (!parts.length) return '';
+      if (scName && state.scenarios && state.scenarios[scName]) {
+        var cur = state.scenarios[scName];
+        for (var i = 0; i < parts.length; i++) {
+          var seg = parts[i];
+          if (!cur[seg] || typeof cur[seg] !== 'object') {
+            cur[seg] = {};
+          }
+          cur = cur[seg];
+        }
+      }
+      return parts.join(' > ');
+    }
+
     function bindModalCascadePicker(opts) {
       var getScenario = opts.getScenario;
       var getInputEl = opts.getInputEl;
@@ -3410,6 +3435,30 @@
         window.renderModalCascade();
       };
 
+      window.quickAddModalCascadeLoc = function (e) {
+        if (e) e.stopPropagation();
+        var sc = getScenario();
+        if (!sc || !state.scenarios[sc]) return showToast('请先选择所在大情景', 'err');
+        if (modalDrill.length >= 5) return showToast('最多支持五级位置', 'err');
+        var addInp = document.getElementById('modal-cascade-quick-add');
+        var newName = (addInp && addInp.value || '').trim();
+        if (!newName) return showToast('请输入新位置名称', 'err');
+        if (newName.indexOf('>') >= 0) return showToast('位置名称不能包含 ">" 符号', 'err');
+
+        var targetParent = modalDrill.length === 0 ? state.scenarios[sc] : getNodeAt(modalDrill, sc);
+        if (!targetParent || typeof targetParent !== 'object') return;
+        if (!targetParent[newName]) {
+          targetParent[newName] = {};
+          saveAll();
+        }
+        modalDrill = sanitizeDrillSegs(modalDrill.concat([newName]), sc);
+        var inp = getInputEl();
+        if (inp) inp.value = modalDrill.join(' > ');
+        window._modalPickerOpen = modalDrill.length < 5;
+        window.renderModalCascade();
+        showToast('已新增位置「' + newName + '」并自动选中', 'ok');
+      };
+
       window.backModalCascadeOpt = function (e) {
         if (e) e.stopPropagation();
         modalDrill = modalDrill.slice(0, -1);
@@ -3443,12 +3492,20 @@
           return;
         }
         modalDrill = sanitizeDrillSegs(modalDrill, sc);
-        var label = modalDrill.length ? modalDrill.join(' > ') : ('在「' + sc + '」中选择房间与下级位置');
-        var nextLv = LEVEL_NAMES[modalDrill.length] || '';
+        var label = modalDrill.length ? modalDrill.join(' > ') : ('在「' + sc + '」中选择或新增位置');
+        var curLvTitle = LEVEL_NAMES[modalDrill.length] || '';
+        var parentLabel = modalDrill.length === 0 ? sc : modalDrill[modalDrill.length - 1];
         var optsList = getNextStepOptions(modalDrill, sc);
 
         var pop = '';
         if (window._modalPickerOpen) {
+          var quickAddHtml = modalDrill.length < 5
+            ? '<div style="display:flex;gap:6px;border-top:1px solid var(--border-subtle);padding-top:8px;">' +
+                '<input id="modal-cascade-quick-add" class="field-input" type="text" onkeydown="if(event.key===\'Enter\'){event.preventDefault();quickAddModalCascadeLoc(event);}" placeholder="在「' + esc(parentLabel) + '」下快速新增' + curLvTitle + (modalDrill.length === 0 ? '房间' : '位置') + '..." style="flex:1;padding:6px 9px;font-size:12px;" />' +
+                '<button type="button" class="btn-dark" style="padding:6px 10px;font-size:12px;" onclick="quickAddModalCascadeLoc(event)">+ 新增</button>' +
+              '</div>'
+            : '<div style="font-size:11px;color:var(--text-muted);border-top:1px solid var(--border-subtle);padding-top:6px;">已达最细五级位置</div>';
+
           pop =
             '<div class="cascade-popover" style="width:100%;" onclick="event.stopPropagation()">' +
               '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;border-bottom:1px solid var(--border-subtle);padding-bottom:6px;">' +
@@ -3462,16 +3519,17 @@
                 '</div>' +
               '</div>' +
               (optsList.length === 0
-                ? '<div style="font-size:12px;color:var(--text-muted);padding:6px 2px;">该情景/位置下暂无更细层级</div>'
-                : '<div style="display:flex;flex-direction:column;gap:5px;max-height:200px;overflow-y:auto;">' +
+                ? '<div style="font-size:12px;color:var(--text-muted);padding:4px 2px;">该位置下暂无子层级，可直接在下方快速新增</div>'
+                : '<div style="display:flex;flex-direction:column;gap:5px;max-height:190px;overflow-y:auto;">' +
                     optsList.map(function (k) {
                       var subOpts = getNextStepOptions(modalDrill.concat([k]), sc);
                       return '<button type="button" class="cascade-opt" onclick="pickModalCascadeOpt(event, \'' + encArg(k) + '\')">' +
                         '<span>' + esc(k) + '</span>' +
-                        '<span style="font-size:11px;opacity:0.7;">' + (subOpts.length > 0 ? (nextLv + ' ›') : '选中') + '</span>' +
+                        '<span style="font-size:11px;opacity:0.7;">' + (subOpts.length > 0 ? (curLvTitle + ' ›') : '选中') + '</span>' +
                       '</button>';
                     }).join('') +
                   '</div>') +
+              quickAddHtml +
             '</div>';
         }
 
@@ -3666,11 +3724,14 @@
           }
         }
 
+        var recScenario = (document.getElementById('f-iscenario').value || '').trim();
+        var recLocPath = normalizeAndEnsureLocationPath(recScenario, (document.getElementById('f-iloc').value || '').trim());
+
         var rec = {
           id: ex ? ex.id : Date.now(),
           name: name,
-          scenario: (document.getElementById('f-iscenario').value || '').trim(),
-          locationPath: (document.getElementById('f-iloc').value || '').trim(),
+          scenario: recScenario,
+          locationPath: recLocPath,
           quantity: Math.max(0, Number(document.getElementById('f-iqty').value) || 0),
           unit: (document.getElementById('f-iunit').value || '件').trim(),
           status: document.getElementById('f-istatus').value,
@@ -3750,7 +3811,7 @@
 
       document.getElementById('qm-save').onclick = function () {
         c.scenario = (document.getElementById('qm-scenario-val').value || '').trim();
-        c.locationPath = (document.getElementById('qm-loc').value || '').trim();
+        c.locationPath = normalizeAndEnsureLocationPath(c.scenario, (document.getElementById('qm-loc').value || '').trim());
         saveAll();
         closeModal();
         renderView();
@@ -3928,6 +3989,8 @@
         if (isProcessingImg) return showToast('图片仍在处理中，请稍候...', 'err');
         var name = (document.getElementById('f-cname').value || '').trim();
         if (!name) return showToast('请填衣物名称', 'err');
+        var cScenario = (document.getElementById('f-cscenario').value || '').trim();
+        var cLocPath = normalizeAndEnsureLocationPath(cScenario, (document.getElementById('f-cloc').value || '').trim());
         var sArr = selectedSeasons.length ? selectedSeasons.slice() : ALL_SEASONS.slice();
         var rec = {
           id: ex ? ex.id : Date.now(),
@@ -3939,8 +4002,8 @@
           quantity: Math.max(1, Math.round(Number(document.getElementById('f-cqty').value) || 1)),
           seasons: sArr,
           season: formatClothSeasons(sArr),
-          scenario: (document.getElementById('f-cscenario').value || '').trim(),
-          locationPath: (document.getElementById('f-cloc').value || '').trim(),
+          scenario: cScenario,
+          locationPath: cLocPath,
           material: (document.getElementById('f-cmat').value || '').trim(),
           wearCount: Math.max(0, Math.round(Number(document.getElementById('f-cwear').value) || 0)),
           image: img
