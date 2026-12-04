@@ -1025,7 +1025,34 @@
     };
 
     var COLORS = ['全部', '黑色', '白色', '红色', '粉色', '橙色', '黄色', '绿色', '蓝色', '紫色', '棕色', '灰色'];
+    var ALL_SEASONS = ['春', '夏', '秋', '冬'];
     var LEVEL_NAMES = ['一级', '二级', '三级', '四级', '五级'];
+
+    function normalizeClothSeasons(c) {
+      if (c && Array.isArray(c.seasons) && c.seasons.length > 0) {
+        var valid = ALL_SEASONS.filter(function (s) { return c.seasons.indexOf(s) >= 0; });
+        if (valid.length > 0) return valid;
+      }
+      var raw = String((c && c.season) || '').trim();
+      if (!raw || raw === '四季') return ALL_SEASONS.slice();
+      var matched = ALL_SEASONS.filter(function (s) { return raw.indexOf(s) >= 0; });
+      return matched.length > 0 ? matched : ALL_SEASONS.slice();
+    }
+
+    function formatClothSeasons(seasonsArr) {
+      var arr = Array.isArray(seasonsArr)
+        ? ALL_SEASONS.filter(function (s) { return seasonsArr.indexOf(s) >= 0; })
+        : ALL_SEASONS.slice();
+      if (arr.length === 0 || arr.length === 4) return '四季';
+      return arr.join('/');
+    }
+
+    function clothMatchesSeasonFilter(c, filterSeason) {
+      if (!filterSeason || filterSeason === '全部') return true;
+      var arr = normalizeClothSeasons(c);
+      if (filterSeason === '四季') return arr.length === 4;
+      return arr.indexOf(filterSeason) >= 0;
+    }
 
     function formatNowTime() {
       var d = new Date();
@@ -1165,9 +1192,14 @@
       }) : [];
       var clothesList = Array.isArray(obj.clothes) ? obj.clothes.map(function (c) {
         var sc = (c && c.scenario !== undefined) ? String(c.scenario || '').trim() : defaultSc;
+        var sArr = normalizeClothSeasons(c);
         return Object.assign({}, c, {
           scenario: sc,
-          locationPath: String((c && c.locationPath) || '').trim()
+          locationPath: String((c && c.locationPath) || '').trim(),
+          seasons: sArr,
+          season: formatClothSeasons(sArr),
+          quantity: Math.max(1, Number(c && c.quantity) || 1),
+          wearCount: Math.max(0, Number(c && c.wearCount) || 0)
         });
       }) : [];
       return {
@@ -2074,7 +2106,7 @@
         if (state.filterMain !== '全部' && c.mainCat !== state.filterMain) return false;
         if (state.filterSub !== '全部' && c.subCat !== state.filterSub) return false;
         if (state.filterColor !== '全部' && c.color !== state.filterColor) return false;
-        if (state.filterSeason !== '全部' && c.season !== state.filterSeason) return false;
+        if (!clothMatchesSeasonFilter(c, state.filterSeason)) return false;
         if (state.filterMaterial.trim()) {
           var k = state.filterMaterial.trim().toLowerCase();
           if (!(c.material || '').toLowerCase().includes(k)
@@ -2089,24 +2121,39 @@
       }
       return filtered.map(function (c) {
         var price = formatMoney(c.price);
-        var wears = Number(c.wearCount) || 0;
+        var wears = Math.max(0, Number(c.wearCount) || 0);
+        var qty = Math.max(1, Number(c.quantity) || 1);
+        var seasonText = formatClothSeasons(normalizeClothSeasons(c));
         var imgSrc = safeImgSrc(c.image);
         var hl = state.highlightClothId === c.id ? ' card-highlight' : '';
         return '<div id="cloth-card-' + c.id + '" class="card' + hl + '" style="display:flex;flex-direction:column;gap:8px;">' +
           (imgSrc ? '<img src="' + imgSrc + '" alt="' + esc(c.name) + '" style="width:100%;height:160px;object-fit:contain;background:var(--glass-sub);border-radius:14px;border:1px solid var(--border-subtle);" />' : '') +
-          '<div style="display:flex;justify-content:space-between;gap:6px;">' +
-            '<strong style="font-size:14px;">' + esc(c.name) + '</strong>' +
-            '<strong style="font-size:14px;">¥' + price + '</strong>' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">' +
+            '<strong style="font-size:14px;">' + esc(c.name) + (qty > 1 ? (' <span style="font-size:11px;font-weight:600;color:var(--accent-text);background:var(--accent-soft);padding:1px 6px;border-radius:999px;">×' + qty + '件</span>') : '') + '</strong>' +
+            '<strong style="font-size:14px;flex-shrink:0;">¥' + price + '</strong>' +
           '</div>' +
           '<div><button type="button" class="loc-badge" onclick="openQuickMoveClothModal(' + c.id + ')" title="点击快速调整衣物所在情景或位置">' +
             renderClothLocationHtml(c) +
             uiIcon('edit', 11) +
           '</button></div>' +
           '<div style="font-size:12px;color:var(--text-muted);">' + esc(c.mainCat || '') + (c.subCat ? ' · ' + esc(c.subCat) : '') + ' · ' + esc(c.color || '') + '</div>' +
-          '<div style="font-size:12px;color:var(--text-muted);">材质：' + esc(c.material || '未填') + ' · 季节：' + esc(c.season || '四季') + ' · 穿 ' + wears + ' 次</div>' +
+          '<div style="font-size:12px;color:var(--text-muted);">材质：' + esc(c.material || '未填') + ' · 季节：' + esc(seasonText) + '</div>' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 9px;background:var(--glass-sub);border:1px solid var(--border-subtle);border-radius:12px;font-size:12px;">' +
+            '<div style="display:inline-flex;align-items:center;gap:5px;">' +
+              '<span style="color:var(--text-muted);">件数</span>' +
+              '<button type="button" class="btn-xs" aria-label="减少件数" onclick="changeClothQty(' + c.id + ', -1)">-</button>' +
+              '<strong style="min-width:20px;text-align:center;">' + qty + '</strong>' +
+              '<button type="button" class="btn-xs" aria-label="增加件数" onclick="changeClothQty(' + c.id + ', 1)">+</button>' +
+            '</div>' +
+            '<div style="display:inline-flex;align-items:center;gap:5px;">' +
+              '<span style="color:var(--text-muted);">穿次</span>' +
+              '<button type="button" class="btn-xs" aria-label="减少穿着次数" onclick="wearCloth(' + c.id + ', -1)">-</button>' +
+              '<strong style="min-width:20px;text-align:center;">' + wears + '</strong>' +
+              '<button type="button" class="btn-xs" aria-label="增加穿着次数" onclick="wearCloth(' + c.id + ', 1)">+</button>' +
+            '</div>' +
+          '</div>' +
           '<div style="display:flex;gap:6px;border-top:1px solid var(--border-subtle);padding-top:10px;">' +
-            '<button type="button" class="btn-dark" style="flex:1;padding:6px;" onclick="wearCloth(' + c.id + ')">穿+1</button>' +
-            '<button type="button" class="btn-light" onclick="putOnBoard(' + c.id + ')">去搭配</button>' +
+            '<button type="button" class="btn-dark" style="flex:1;padding:6px;" onclick="putOnBoard(' + c.id + ')">去搭配</button>' +
             '<button type="button" class="btn-light" onclick="openClothForm(' + c.id + ')">编辑</button>' +
             '<button type="button" class="btn-light" style="color:var(--danger);" onclick="delCloth(' + c.id + ')">删除</button>' +
           '</div>' +
@@ -2132,7 +2179,10 @@
       var scopedClothes = curSc === '全部' ? clothes : clothes.filter(function (c) { return (c.scenario || '') === curSc; });
 
       if (state.tab === 'dashboard') {
-        var totalVal = formatMoney(scopedClothes.reduce(function (a, b) { return a + (Number(b.price) || 0); }, 0));
+        var totalClothQty = scopedClothes.reduce(function (a, b) { return a + Math.max(1, Number(b.quantity) || 1); }, 0);
+        var totalVal = formatMoney(scopedClothes.reduce(function (a, b) {
+          return a + (Number(b.price) || 0) * Math.max(1, Number(b.quantity) || 1);
+        }, 0));
         var lowItems = scopedItems.filter(function (i) {
           return i.status === '用完' || i.status === '偏低' || Number(i.quantity) <= 0;
         });
@@ -2152,7 +2202,9 @@
               scNames.map(function (sc) {
                 var scRooms = Object.keys(state.scenarios[sc] || {}).length;
                 var scItemCnt = items.filter(function (i) { return (i.scenario || '') === sc; }).length;
-                var scClothCnt = clothes.filter(function (c) { return (c.scenario || '') === sc; }).length;
+                var scClothCnt = clothes.filter(function (c) { return (c.scenario || '') === sc; }).reduce(function (a, b) {
+                  return a + Math.max(1, Number(b.quantity) || 1);
+                }, 0);
                 var isCur = curSc === sc;
                 var scKey = encArg(sc);
                 return '<div class="card-clickable" tabindex="0" role="button" onclick="enterScenario(\'' + scKey + '\')" onkeydown="if(event.key===\'Enter\')enterScenario(\'' + scKey + '\')" style="padding:14px;border-radius:18px;background:' + (isCur ? 'var(--glass-active-bg)' : 'var(--glass-sub)') + ';color:' + (isCur ? 'var(--glass-active-text)' : 'var(--text-primary)') + ';border-color:' + (isCur ? 'rgba(255,255,255,0.28)' : 'var(--border-subtle)') + ';">' +
@@ -2181,7 +2233,7 @@
             '</div>' +
             '<div class="card-clickable" tabindex="0" role="button" onclick="goTab(\'wardrobe\')">' +
               '<div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--text-muted);"><span>' + (curSc === '全部' ? '衣橱单品' : (esc(curSc) + '衣物')) + '</span><span>›</span></div>' +
-              '<div style="font-size:24px;font-weight:700;margin-top:6px;">' + scopedClothes.length + ' <span style="font-size:13px;font-weight:500;color:var(--text-muted);">件</span></div>' +
+              '<div style="font-size:24px;font-weight:700;margin-top:6px;">' + totalClothQty + ' <span style="font-size:13px;font-weight:500;color:var(--text-muted);">件</span></div>' +
             '</div>' +
             '<div class="card-clickable" tabindex="0" role="button" onclick="goTab(\'wardrobe\')">' +
               '<div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--text-muted);"><span>衣物总价值</span><span>›</span></div>' +
@@ -2820,10 +2872,18 @@
       renderView();
       showToast('已删除物品');
     }
-    function wearCloth(id) {
+    function wearCloth(id, delta) {
+      var d = delta === undefined ? 1 : Number(delta);
       var cur = store.clothes.find(function (x) { return x.id === id; });
       if (!cur) return;
-      cur.wearCount = (Number(cur.wearCount) || 0) + 1;
+      cur.wearCount = Math.max(0, (Number(cur.wearCount) || 0) + d);
+      saveAll();
+      renderView();
+    }
+    function changeClothQty(id, delta) {
+      var cur = store.clothes.find(function (x) { return x.id === id; });
+      if (!cur) return;
+      cur.quantity = Math.max(1, (Number(cur.quantity) || 1) + delta);
       saveAll();
       renderView();
     }
@@ -3531,6 +3591,9 @@
         ? (ex.scenario || '')
         : (state.activeScenario !== '全部' ? state.activeScenario : (scNames[0] || ''));
       var initLoc = (ex && ex.locationPath) || '';
+      var selectedSeasons = ex ? normalizeClothSeasons(ex) : ALL_SEASONS.slice();
+      var initQty = ex ? Math.max(1, Number(ex.quantity) || 1) : 1;
+      var initWear = ex ? Math.max(0, Number(ex.wearCount) || 0) : 0;
 
       var r = document.getElementById('modal-root');
       r.style.display = 'block';
@@ -3551,18 +3614,18 @@
                 '</select></label>' +
                 '<label style="font-size:12px;">二级细分<select id="f-csub" class="field-select" style="margin-top:4px;"></select></label>' +
               '</div>' +
-              '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">' +
+              '<div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px;">' +
                 '<label style="font-size:12px;">颜色<select id="f-ccolor" class="field-select" style="margin-top:4px;">' +
                   COLORS.filter(function (x) { return x !== '全部'; }).map(function (col) {
                     return '<option value="' + col + '"' + ((ex && ex.color || '黑色') === col ? ' selected' : '') + '>' + col + '</option>';
                   }).join('') +
                 '</select></label>' +
-                '<label style="font-size:12px;">价格 (¥)<input id="f-cprice" class="field-input" type="number" min="0" step="0.01" value="' + (ex && ex.price != null ? ex.price : '') + '" style="margin-top:4px;" /></label>' +
-                '<label style="font-size:12px;">季节<select id="f-cseason" class="field-select" style="margin-top:4px;">' +
-                  ['春', '夏', '秋', '冬', '四季'].map(function (se) {
-                    return '<option value="' + se + '"' + ((ex && ex.season || '四季') === se ? ' selected' : '') + '>' + se + '</option>';
-                  }).join('') +
-                '</select></label>' +
+                '<label style="font-size:12px;">单价 (¥)<input id="f-cprice" class="field-input" type="number" min="0" step="0.01" value="' + (ex && ex.price != null ? ex.price : '') + '" style="margin-top:4px;" /></label>' +
+                '<label style="font-size:12px;">件数<input id="f-cqty" class="field-input" type="number" min="1" step="1" value="' + initQty + '" style="margin-top:4px;" /></label>' +
+                '<label style="font-size:12px;">穿次<input id="f-cwear" class="field-input" type="number" min="0" step="1" value="' + initWear + '" style="margin-top:4px;" /></label>' +
+              '</div>' +
+              '<div style="font-size:12px;">适用季节（可多选，点「四季」一键全选）' +
+                '<div id="f-cseasons-wrap" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;"></div>' +
               '</div>' +
               '<label style="font-size:12px;">所在情景（如：家中、学校、父母家）<select id="f-cscenario" class="field-select" onchange="resetModalCascadeForScenario(true)" style="margin-top:4px;">' +
                 '<option value="">未标情景</option>' +
@@ -3588,6 +3651,42 @@
             '</div>' +
           '</div>' +
         '</div>';
+
+      function renderSeasonPicker() {
+        var box = document.getElementById('f-cseasons-wrap');
+        if (!box) return;
+        var isAll = selectedSeasons.length === 4;
+        box.innerHTML =
+          ALL_SEASONS.map(function (se) {
+            var active = selectedSeasons.indexOf(se) >= 0;
+            return '<button type="button" class="chip-btn' + (active ? ' active' : '') + '" data-se="' + se + '">' + se + '</button>';
+          }).join('') +
+          '<button type="button" class="chip-btn' + (isAll ? ' active' : '') + '" data-se="四季">四季</button>';
+
+        var btns = box.querySelectorAll('button[data-se]');
+        for (var i = 0; i < btns.length; i++) {
+          btns[i].onclick = function () {
+            var val = this.getAttribute('data-se');
+            if (val === '四季') {
+              selectedSeasons = ALL_SEASONS.slice();
+            } else {
+              var idx = selectedSeasons.indexOf(val);
+              if (idx >= 0) {
+                if (selectedSeasons.length > 1) {
+                  selectedSeasons.splice(idx, 1);
+                } else {
+                  showToast('请至少保留一个适用季节', 'err');
+                }
+              } else {
+                selectedSeasons.push(val);
+                selectedSeasons = ALL_SEASONS.filter(function (s) { return selectedSeasons.indexOf(s) >= 0; });
+              }
+            }
+            renderSeasonPicker();
+          };
+        }
+      }
+      renderSeasonPicker();
 
       bindModalCascadePicker({
         getScenario: function () {
@@ -3652,6 +3751,7 @@
         if (isProcessingImg) return showToast('图片仍在处理中，请稍候...', 'err');
         var name = (document.getElementById('f-cname').value || '').trim();
         if (!name) return showToast('请填衣物名称', 'err');
+        var sArr = selectedSeasons.length ? selectedSeasons.slice() : ALL_SEASONS.slice();
         var rec = {
           id: ex ? ex.id : Date.now(),
           name: name,
@@ -3659,11 +3759,13 @@
           subCat: document.getElementById('f-csub').value,
           color: document.getElementById('f-ccolor').value,
           price: Math.max(0, formatMoney(document.getElementById('f-cprice').value)),
-          season: document.getElementById('f-cseason').value,
+          quantity: Math.max(1, Math.round(Number(document.getElementById('f-cqty').value) || 1)),
+          seasons: sArr,
+          season: formatClothSeasons(sArr),
           scenario: (document.getElementById('f-cscenario').value || '').trim(),
           locationPath: (document.getElementById('f-cloc').value || '').trim(),
           material: (document.getElementById('f-cmat').value || '').trim(),
-          wearCount: ex ? (Number(ex.wearCount) || 0) : 0,
+          wearCount: Math.max(0, Math.round(Number(document.getElementById('f-cwear').value) || 0)),
           image: img
         };
         if (ex) {
@@ -3734,7 +3836,15 @@
           if (Array.isArray(parsed.clothes)) {
             store.clothes = parsed.clothes.map(function (c) {
               var sc = (c && c.scenario !== undefined) ? String(c.scenario || '').trim() : defaultSc;
-              return Object.assign({}, c, { scenario: sc, locationPath: String((c && c.locationPath) || '').trim() });
+              var sArr = normalizeClothSeasons(c);
+              return Object.assign({}, c, {
+                scenario: sc,
+                locationPath: String((c && c.locationPath) || '').trim(),
+                seasons: sArr,
+                season: formatClothSeasons(sArr),
+                quantity: Math.max(1, Number(c && c.quantity) || 1),
+                wearCount: Math.max(0, Number(c && c.wearCount) || 0)
+              });
             });
           }
           if (Array.isArray(parsed.outfits)) store.outfits = parsed.outfits;
