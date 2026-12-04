@@ -438,6 +438,8 @@
     }
 
     .grid-cards {
+      position: relative;
+      z-index: 1;
       display: grid;
       grid-template-columns: repeat(1, minmax(0, 1fr));
       gap: 12px;
@@ -2369,7 +2371,7 @@
         });
 
         mainEl.innerHTML =
-          '<div class="card" style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">' +
+          '<div class="card" style="position:relative;z-index:30;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">' +
             '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;flex:1;min-width:220px;">' +
               renderInvCascadePickerHtml() +
               (state.invDrillSegs.length > 0 ? '<button type="button" class="btn-xs" onclick="resetInvLevelOption(event);state.invPickerOpen=false;renderView();">重置</button>' : '') +
