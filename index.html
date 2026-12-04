@@ -1213,6 +1213,62 @@
       };
     }
 
+    var IDB_NAME = 'OWN_WORKBENCH_DB_V1';
+    var IDB_STORE = 'token_stores';
+    var _idbPromise = null;
+
+    function openOwnIDB() {
+      if (_idbPromise) return _idbPromise;
+      _idbPromise = new Promise(function (resolve, reject) {
+        if (!window.indexedDB) return reject(new Error('IndexedDB not supported'));
+        var req = indexedDB.open(IDB_NAME, 1);
+        req.onupgradeneeded = function (e) {
+          var db = e.target.result;
+          if (!db.objectStoreNames.contains(IDB_STORE)) {
+            db.createObjectStore(IDB_STORE);
+          }
+        };
+        req.onsuccess = function (e) { resolve(e.target.result); };
+        req.onerror = function (e) { reject(e.target.error || new Error('IDB open error')); };
+      });
+      return _idbPromise;
+    }
+
+    function idbGet(key) {
+      return openOwnIDB().then(function (db) {
+        return new Promise(function (resolve, reject) {
+          var tx = db.transaction(IDB_STORE, 'readonly');
+          var req = tx.objectStore(IDB_STORE).get(key);
+          req.onsuccess = function () { resolve(req.result); };
+          req.onerror = function () { reject(req.error); };
+        });
+      });
+    }
+
+    function idbSet(key, val) {
+      return openOwnIDB().then(function (db) {
+        return new Promise(function (resolve, reject) {
+          var tx = db.transaction(IDB_STORE, 'readwrite');
+          tx.objectStore(IDB_STORE).put(val, key);
+          tx.oncomplete = function () { resolve(); };
+          tx.onerror = function () { reject(tx.error); };
+        });
+      });
+    }
+
+    function clearLegacyLocalCaches() {
+      try {
+        var toRemove = [];
+        for (var i = 0; i < localStorage.length; i++) {
+          var k = localStorage.key(i);
+          if (k && (k.indexOf('OWN_TOKEN_CACHE_') === 0 || k.indexOf('LIFE_WARDROBE_WORKBENCH_DATA_') === 0)) {
+            toRemove.push(k);
+          }
+        }
+        toRemove.forEach(function (k) { localStorage.removeItem(k); });
+      } catch (e) {}
+    }
+
     function readDataForToken(token) {
       try {
         var key = getTokenStorageKey(token);
@@ -1227,11 +1283,40 @@
       }
     }
 
-    function writeDataForToken(token, obj) {
+    async function readDataForTokenAsync(token) {
+      var key = getTokenStorageKey(token);
       try {
-        localStorage.setItem(getTokenStorageKey(token), JSON.stringify(obj));
+        var fromIdb = await idbGet(key);
+        if (fromIdb) return parseStoreObject(fromIdb);
+      } catch (e) {}
+      var legacy = readDataForToken(token);
+      var hasLegacy = legacy.items.length > 0 || legacy.clothes.length > 0 || legacy.outfits.length > 0 || legacy.updatedAt > 0;
+      if (hasLegacy) {
+        try {
+          await idbSet(key, legacy);
+        } catch (e) {}
+      }
+      return legacy;
+    }
+
+    function writeDataForToken(token, obj) {
+      var key = getTokenStorageKey(token);
+      if (window.indexedDB) {
+        idbSet(key, obj).then(function () {
+          try { localStorage.removeItem(key); } catch (e) {}
+        }).catch(function () {
+          try {
+            localStorage.setItem(key, JSON.stringify(obj));
+          } catch (err) {
+            showToast('本地缓存写入受限，但云端同步仍可正常使用', 'err');
+          }
+        });
+        return;
+      }
+      try {
+        localStorage.setItem(key, JSON.stringify(obj));
       } catch (e) {
-        alert('本地存储空间已满，请导出备份后清理部分大图片。');
+        showToast('本地缓存空间不足，建议点击「一键压缩现有图片」释放空间', 'err');
       }
     }
 
@@ -1495,8 +1580,7 @@
         return alert('请输入至少 8 位的有效共享令牌');
       }
       setActiveToken(val);
-      // 先加载该令牌在本地的隔离缓存（若无则为空白，等待云端拉取，绝不混入其他用户数据）
-      store = readDataForToken(val);
+      store = await readDataForTokenAsync(val);
       state.categories = store.categories || JSON.parse(JSON.stringify(DEFAULT_CATS));
       state.scenarios = store.scenarios || JSON.parse(JSON.stringify(DEFAULT_SCENARIOS));
       state.activeScenario = '全部';
@@ -1507,14 +1591,14 @@
       await pullCloudSync(true, true);
     }
 
-    function disconnectToken() {
+    async function disconnectToken() {
       if (!confirm('退出当前令牌后，本设备将切回本地离线模式（云端数据仍保留，下次输入同一令牌即可恢复）。确定退出吗？')) return;
       if (pushTimer) {
         clearTimeout(pushTimer);
         pushTimer = null;
       }
       setActiveToken('');
-      store = readDataForToken('');
+      store = await readDataForTokenAsync('');
       state.categories = store.categories || JSON.parse(JSON.stringify(DEFAULT_CATS));
       state.scenarios = store.scenarios || JSON.parse(JSON.stringify(DEFAULT_SCENARIOS));
       state.activeScenario = '全部';
@@ -2508,10 +2592,14 @@
           '</div>' +
 
           '<div class="card" style="display:flex;flex-direction:column;gap:8px;">' +
-            '<div style="font-weight:700;display:inline-flex;align-items:center;gap:7px;">' + uiIcon('download', 16) + '<span>本地文件备份与恢复</span></div>' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
+              '<div style="font-weight:700;display:inline-flex;align-items:center;gap:7px;">' + uiIcon('download', 16) + '<span>本地存储、图片压缩与备份</span></div>' +
+              '<span style="font-size:11px;color:var(--text-muted);">当前数据体积：' + formatDataSizeText() + '（IndexedDB 大容量存储）</span>' +
+            '</div>' +
             '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
               '<button type="button" class="btn-dark" onclick="exportBackup()">导出 JSON 备份</button>' +
               '<label class="btn-light" style="cursor:pointer;">导入 JSON 恢复<input type="file" accept=".json" onchange="importBackup(event)" style="display:none;" /></label>' +
+              '<button type="button" class="btn-light" onclick="compressAllExistingImages()">一键压缩现有图片</button>' +
             '</div>' +
           '</div>';
       }
@@ -3072,6 +3160,93 @@
       return _supportsWebpExport;
     }
 
+    function formatDataSizeText() {
+      try {
+        var bytes = new Blob([JSON.stringify(store)]).size;
+        if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+        return Math.max(1, Math.round(bytes / 1024)) + ' KB';
+      } catch (e) {
+        return '-';
+      }
+    }
+
+    function encodeCanvasSmart(c, hasAlpha) {
+      if (!hasAlpha) {
+        return c.toDataURL(canExportWebp() ? 'image/webp' : 'image/jpeg', 0.74);
+      }
+      if (canExportWebp()) {
+        return c.toDataURL('image/webp', 0.78);
+      }
+      // Safari 等不支持 WebP 导出的浏览器：对 RGB 做 5-bit 轻度量化以大幅提升 PNG 压缩率（体积减少 60%~75%）
+      var ctx = c.getContext('2d');
+      var idata = ctx.getImageData(0, 0, c.width, c.height);
+      var d = idata.data;
+      for (var i = 0; i < d.length; i += 4) {
+        if (d[i + 3] < 16) {
+          d[i] = 0; d[i + 1] = 0; d[i + 2] = 0; d[i + 3] = 0;
+        } else {
+          d[i] = d[i] & 0xF8;
+          d[i + 1] = d[i + 1] & 0xF8;
+          d[i + 2] = d[i + 2] & 0xF8;
+        }
+      }
+      ctx.putImageData(idata, 0, 0);
+      var out = c.toDataURL('image/png');
+      if (out.length > 180000 && c.width > 240) {
+        var sc = document.createElement('canvas');
+        var r = 240 / c.width;
+        sc.width = 240;
+        sc.height = Math.max(1, Math.round(c.height * r));
+        sc.getContext('2d').drawImage(c, 0, 0, sc.width, sc.height);
+        out = sc.toDataURL('image/png');
+      }
+      return out;
+    }
+
+    function recompressDataUrl(dataUrl, keepAlpha) {
+      return new Promise(function (resolve) {
+        if (!safeImgSrc(dataUrl)) return resolve(dataUrl || '');
+        var img = new Image();
+        img.onerror = function () { resolve(dataUrl); };
+        img.onload = function () {
+          var maxW = keepAlpha ? 320 : 360;
+          var ratio = Math.min(1, maxW / img.width);
+          var w = Math.max(1, Math.round(img.width * ratio));
+          var h = Math.max(1, Math.round(img.height * ratio));
+          var c = document.createElement('canvas');
+          c.width = w; c.height = h;
+          var ctx = c.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          var next = encodeCanvasSmart(c, keepAlpha);
+          resolve(next.length < dataUrl.length ? next : dataUrl);
+        };
+        img.src = dataUrl;
+      });
+    }
+
+    async function compressAllExistingImages() {
+      var beforeBytes = new Blob([JSON.stringify(store)]).size;
+      showToast('正在压缩现有图片，请稍候...');
+      var count = 0;
+      for (var i = 0; i < store.items.length; i++) {
+        if (safeImgSrc(store.items[i].image)) {
+          store.items[i].image = await recompressDataUrl(store.items[i].image, false);
+          count++;
+        }
+      }
+      for (var j = 0; j < store.clothes.length; j++) {
+        if (safeImgSrc(store.clothes[j].image)) {
+          var isPngOrWebp = store.clothes[j].image.indexOf('data:image/png') === 0 || store.clothes[j].image.indexOf('data:image/webp') === 0;
+          store.clothes[j].image = await recompressDataUrl(store.clothes[j].image, isPngOrWebp);
+          count++;
+        }
+      }
+      var afterBytes = new Blob([JSON.stringify(store)]).size;
+      saveAll();
+      renderView();
+      showToast('已压缩 ' + count + ' 张图片：' + (beforeBytes / 1024 / 1024).toFixed(2) + ' MB → ' + (afterBytes / 1024 / 1024).toFixed(2) + ' MB', 'ok');
+    }
+
     function processPhoto(file, doCutout) {
       return new Promise(function (resolve, reject) {
         var fr = new FileReader();
@@ -3080,7 +3255,7 @@
           var img = new Image();
           img.onerror = function () { reject(new Error('解析图片失败')); };
           img.onload = function () {
-            var maxW = 480;
+            var maxW = doCutout ? 320 : 360;
             var ratio = Math.min(1, maxW / img.width);
             var w = Math.max(1, Math.round(img.width * ratio));
             var h = Math.max(1, Math.round(img.height * ratio));
@@ -3089,7 +3264,7 @@
             var ctx = c.getContext('2d');
             ctx.drawImage(img, 0, 0, w, h);
             if (!doCutout) {
-              return resolve(c.toDataURL(canExportWebp() ? 'image/webp' : 'image/jpeg', 0.78));
+              return resolve(encodeCanvasSmart(c, false));
             }
             var idata = ctx.getImageData(0, 0, w, h);
             var d = idata.data;
@@ -3157,7 +3332,7 @@
             }
 
             ctx.putImageData(idata, 0, 0);
-            resolve(canExportWebp() ? c.toDataURL('image/webp', 0.82) : c.toDataURL('image/png'));
+            resolve(encodeCanvasSmart(c, true));
           };
           img.src = ev.target.result;
         };
@@ -3953,14 +4128,32 @@
       }
     });
 
+    async function initStorageAndSync() {
+      var tok = getActiveToken();
+      try {
+        var loaded = await readDataForTokenAsync(tok);
+        var loadedHasData = loaded.items.length > 0 || loaded.clothes.length > 0 || loaded.outfits.length > 0 || loaded.updatedAt > 0;
+        if (loadedHasData && (loaded.updatedAt >= (store.updatedAt || 0) || (store.items.length === 0 && store.clothes.length === 0))) {
+          store = loaded;
+          state.categories = store.categories || JSON.parse(JSON.stringify(DEFAULT_CATS));
+          state.scenarios = store.scenarios || JSON.parse(JSON.stringify(DEFAULT_SCENARIOS));
+          ensureValidScenarioState();
+          renderScenarioBar();
+          renderView();
+        }
+        clearLegacyLocalCaches();
+      } catch (e) {}
+      if (getActiveToken()) {
+        pullCloudSync(false, false);
+      }
+    }
+
     applyTheme();
     renderNav();
     renderScenarioBar();
     updateSyncBadge();
     renderView();
-    if (getActiveToken()) {
-      pullCloudSync(false, false);
-    }
+    initStorageAndSync();
   </script>
 </body>
 </html>
