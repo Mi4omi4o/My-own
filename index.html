@@ -3544,6 +3544,33 @@
       window.renderModalCascade();
     }
 
+    function quickCreateScenarioFromModal(selectId) {
+      var name = prompt('新增大情景名称（如：学校、父母家、公司宿舍）：', '');
+      if (name === null) return;
+      name = name.trim();
+      if (!name) return showToast('情景名称不能为空', 'err');
+      if (name === '全部' || name === '__UNASSIGNED__') return showToast('不能使用保留名称', 'err');
+      if (name.indexOf('>') >= 0) return showToast('情景名称不能包含 ">" 符号', 'err');
+      if (!state.scenarios[name]) {
+        state.scenarios[name] = {};
+        saveAll();
+        renderScenarioBar();
+      }
+      var sel = document.getElementById(selectId);
+      if (sel) {
+        var scNames = getScenarioNames();
+        sel.innerHTML = '<option value="">未标情景</option>' +
+          scNames.map(function (sc) {
+            return '<option value="' + esc(sc) + '"' + (sc === name ? ' selected' : '') + '>' + esc(sc) + '</option>';
+          }).join('');
+        sel.value = name;
+      }
+      if (typeof window.resetModalCascadeForScenario === 'function') {
+        window.resetModalCascadeForScenario(true);
+      }
+      showToast('已新增大情景「' + name + '」并选中', 'ok');
+    }
+
     function openItemForm(editId) {
       var ex = editId ? store.items.find(function (x) { return x.id === editId; }) : null;
       var img = ex ? (ex.image || '') : '';
@@ -3569,12 +3596,17 @@
               '<div style="font-size:12px;">名称历史记录（每次保存改名会自动追加，也可直接编辑历史条目）' +
                 '<div id="f-name-history" class="history-box" style="margin-top:4px;"></div>' +
               '</div>' +
-              '<label style="font-size:12px;">所在大情景<select id="f-iscenario" class="field-select" onchange="resetModalCascadeForScenario(true)" style="margin-top:4px;">' +
-                '<option value="">未标情景</option>' +
-                scNames.map(function (sc) {
-                  return '<option value="' + esc(sc) + '"' + (initScenario === sc ? ' selected' : '') + '>' + esc(sc) + '</option>';
-                }).join('') +
-              '</select></label>' +
+              '<div style="font-size:12px;">所在大情景' +
+                '<div style="display:flex;gap:6px;margin-top:4px;">' +
+                  '<select id="f-iscenario" class="field-select" onchange="resetModalCascadeForScenario(true)" style="flex:1;">' +
+                    '<option value="">未标情景</option>' +
+                    scNames.map(function (sc) {
+                      return '<option value="' + esc(sc) + '"' + (initScenario === sc ? ' selected' : '') + '>' + esc(sc) + '</option>';
+                    }).join('') +
+                  '</select>' +
+                  '<button type="button" class="btn-light" style="flex-shrink:0;" onclick="quickCreateScenarioFromModal(\'f-iscenario\')">+ 新情景</button>' +
+                '</div>' +
+              '</div>' +
               '<div style="font-size:12px;">快捷选择位置（点选一级后直接跳出该级下级选项）' +
                 '<div id="modal-cascade-wrap" class="cascade-wrap" style="width:100%;margin-top:4px;"></div>' +
               '</div>' +
@@ -3768,13 +3800,7 @@
             '</div>' +
             '<div class="modal-scroll" style="display:flex;flex-direction:column;gap:12px;">' +
               '<div style="font-size:12px;color:var(--text-muted);">快捷选择当前所在大情景（如：带去学校、放在家中、留在父母家）：</div>' +
-              '<div id="qm-sc-pills" style="display:flex;flex-wrap:wrap;gap:6px;">' +
-                scNames.map(function (sc) {
-                  return '<button type="button" class="scenario-pill' + (initSc === sc ? ' active' : '') + '" data-qmsc="' + esc(sc) + '">' +
-                    getScenarioIcon(sc, 13) + '<span>' + esc(sc) + '</span></button>';
-                }).join('') +
-                '<button type="button" class="scenario-pill' + (!initSc ? ' active' : '') + '" data-qmsc="">未标情景</button>' +
-              '</div>' +
+              '<div id="qm-sc-pills" style="display:flex;flex-wrap:wrap;gap:6px;"></div>' +
               '<input id="qm-scenario-val" type="hidden" value="' + esc(initSc) + '" />' +
               '<div style="font-size:12px;">具体位置（可选，从该情景房间树点选）' +
                 '<div id="modal-cascade-wrap" class="cascade-wrap" style="width:100%;margin-top:4px;"></div>' +
@@ -3797,17 +3823,50 @@
         initPath: initPath
       });
 
-      var pills = document.querySelectorAll('#qm-sc-pills .scenario-pill');
-      for (var i = 0; i < pills.length; i++) {
-        pills[i].onclick = function () {
-          var val = this.getAttribute('data-qmsc') || '';
-          document.getElementById('qm-scenario-val').value = val;
-          for (var j = 0; j < pills.length; j++) {
-            pills[j].classList.toggle('active', pills[j] === this);
-          }
-          window.resetModalCascadeForScenario(true);
-        };
+      function renderQmScenarioPills() {
+        var box = document.getElementById('qm-sc-pills');
+        if (!box) return;
+        var curVal = document.getElementById('qm-scenario-val').value || '';
+        var names = getScenarioNames();
+        box.innerHTML =
+          names.map(function (sc) {
+            return '<button type="button" class="scenario-pill' + (curVal === sc ? ' active' : '') + '" data-qmsc="' + esc(sc) + '">' +
+              getScenarioIcon(sc, 13) + '<span>' + esc(sc) + '</span></button>';
+          }).join('') +
+          '<button type="button" class="scenario-pill' + (!curVal ? ' active' : '') + '" data-qmsc="">未标情景</button>' +
+          '<button type="button" id="qm-add-sc-btn" class="scenario-pill" style="border-style:dashed;color:var(--text-muted);">' + uiIcon('plus', 13) + '<span>新情景</span></button>';
+
+        var pills = box.querySelectorAll('.scenario-pill[data-qmsc]');
+        for (var i = 0; i < pills.length; i++) {
+          pills[i].onclick = function () {
+            var val = this.getAttribute('data-qmsc') || '';
+            document.getElementById('qm-scenario-val').value = val;
+            renderQmScenarioPills();
+            window.resetModalCascadeForScenario(true);
+          };
+        }
+        var addBtn = document.getElementById('qm-add-sc-btn');
+        if (addBtn) {
+          addBtn.onclick = function () {
+            var name = prompt('新增大情景名称（如：学校、父母家、公司宿舍）：', '');
+            if (name === null) return;
+            name = name.trim();
+            if (!name) return showToast('情景名称不能为空', 'err');
+            if (name === '全部' || name === '__UNASSIGNED__') return showToast('不能使用保留名称', 'err');
+            if (name.indexOf('>') >= 0) return showToast('情景名称不能包含 ">" 符号', 'err');
+            if (!state.scenarios[name]) {
+              state.scenarios[name] = {};
+              saveAll();
+              renderScenarioBar();
+            }
+            document.getElementById('qm-scenario-val').value = name;
+            renderQmScenarioPills();
+            window.resetModalCascadeForScenario(true);
+            showToast('已新增大情景「' + name + '」并选中', 'ok');
+          };
+        }
       }
+      renderQmScenarioPills();
 
       document.getElementById('qm-save').onclick = function () {
         c.scenario = (document.getElementById('qm-scenario-val').value || '').trim();
@@ -3845,12 +3904,22 @@
             '<div class="modal-scroll" style="display:flex;flex-direction:column;gap:10px;">' +
               '<label style="font-size:12px;">名称/款式 *<input id="f-cname" class="field-input" value="' + esc(ex && ex.name || '') + '" placeholder="如：红色纯棉短袖" style="margin-top:4px;" /></label>' +
               '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">' +
-                '<label style="font-size:12px;">一级分类<select id="f-cmain" class="field-select" onchange="syncSubSel()" style="margin-top:4px;">' +
-                  Object.keys(state.categories).map(function (m) {
-                    return '<option value="' + esc(m) + '"' + (initM === m ? ' selected' : '') + '>' + esc(m) + '</option>';
-                  }).join('') +
-                '</select></label>' +
-                '<label style="font-size:12px;">二级细分<select id="f-csub" class="field-select" style="margin-top:4px;"></select></label>' +
+                '<div style="font-size:12px;">一级分类' +
+                  '<div style="display:flex;gap:5px;margin-top:4px;">' +
+                    '<select id="f-cmain" class="field-select" onchange="syncSubSel()" style="flex:1;min-width:0;">' +
+                      Object.keys(state.categories).map(function (m) {
+                        return '<option value="' + esc(m) + '"' + (initM === m ? ' selected' : '') + '>' + esc(m) + '</option>';
+                      }).join('') +
+                    '</select>' +
+                    '<button type="button" class="btn-light" style="flex-shrink:0;padding:6px 8px;" onclick="quickAddMainCatInForm()" title="新增一级分类">+</button>' +
+                  '</div>' +
+                '</div>' +
+                '<div style="font-size:12px;">二级细分' +
+                  '<div style="display:flex;gap:5px;margin-top:4px;">' +
+                    '<select id="f-csub" class="field-select" style="flex:1;min-width:0;"></select>' +
+                    '<button type="button" class="btn-light" style="flex-shrink:0;padding:6px 8px;" onclick="quickAddSubCatInForm()" title="新增二级细分">+</button>' +
+                  '</div>' +
+                '</div>' +
               '</div>' +
               '<div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px;">' +
                 '<label style="font-size:12px;">颜色<select id="f-ccolor" class="field-select" style="margin-top:4px;">' +
@@ -3865,12 +3934,17 @@
               '<div style="font-size:12px;">适用季节（可多选，点「四季」一键全选）' +
                 '<div id="f-cseasons-wrap" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;"></div>' +
               '</div>' +
-              '<label style="font-size:12px;">所在情景（如：家中、学校、父母家）<select id="f-cscenario" class="field-select" onchange="resetModalCascadeForScenario(true)" style="margin-top:4px;">' +
-                '<option value="">未标情景</option>' +
-                scNames.map(function (sc) {
-                  return '<option value="' + esc(sc) + '"' + (initScenario === sc ? ' selected' : '') + '>' + esc(sc) + '</option>';
-                }).join('') +
-              '</select></label>' +
+              '<div style="font-size:12px;">所在情景（如：家中、学校、父母家）' +
+                '<div style="display:flex;gap:6px;margin-top:4px;">' +
+                  '<select id="f-cscenario" class="field-select" onchange="resetModalCascadeForScenario(true)" style="flex:1;">' +
+                    '<option value="">未标情景</option>' +
+                    scNames.map(function (sc) {
+                      return '<option value="' + esc(sc) + '"' + (initScenario === sc ? ' selected' : '') + '>' + esc(sc) + '</option>';
+                    }).join('') +
+                  '</select>' +
+                  '<button type="button" class="btn-light" style="flex-shrink:0;" onclick="quickCreateScenarioFromModal(\'f-cscenario\')">+ 新情景</button>' +
+                '</div>' +
+              '</div>' +
               '<div style="font-size:12px;">具体存放位置（可选，从上方情景位置树点选）' +
                 '<div id="modal-cascade-wrap" class="cascade-wrap" style="width:100%;margin-top:4px;"></div>' +
               '</div>' +
@@ -3962,14 +4036,53 @@
         };
       }
 
-      window.syncSubSel = function () {
+      window.syncSubSel = function (preferredSub) {
         var m = document.getElementById('f-cmain').value;
         var sel = document.getElementById('f-csub');
         var arr = state.categories[m] || [];
+        var targetSub = preferredSub !== undefined ? preferredSub : (ex && ex.subCat);
         sel.innerHTML = arr.length
-          ? arr.map(function (s) { return '<option value="' + esc(s) + '"' + (ex && ex.subCat === s ? ' selected' : '') + '>' + esc(s) + '</option>'; }).join('')
+          ? arr.map(function (s) { return '<option value="' + esc(s) + '"' + (targetSub === s ? ' selected' : '') + '>' + esc(s) + '</option>'; }).join('')
           : '<option value="">默认</option>';
       };
+
+      window.quickAddMainCatInForm = function () {
+        var name = prompt('新增衣物一级分类（如：家居服、运动装、泳装）：', '');
+        if (name === null) return;
+        name = name.trim();
+        if (!name) return showToast('分类名称不能为空', 'err');
+        if (name === '全部') return showToast('不能使用保留名称', 'err');
+        if (!state.categories[name]) {
+          state.categories[name] = [];
+          saveAll();
+        }
+        var mainSel = document.getElementById('f-cmain');
+        if (mainSel) {
+          mainSel.innerHTML = Object.keys(state.categories).map(function (m) {
+            return '<option value="' + esc(m) + '"' + (m === name ? ' selected' : '') + '>' + esc(m) + '</option>';
+          }).join('');
+          mainSel.value = name;
+        }
+        window.syncSubSel('');
+        showToast('已新增一级分类「' + name + '」并选中', 'ok');
+      };
+
+      window.quickAddSubCatInForm = function () {
+        var m = document.getElementById('f-cmain').value;
+        if (!m || !state.categories[m]) return showToast('请先选择一级分类', 'err');
+        var name = prompt('在「' + m + '」下新增二级细分（如：防晒衣、阔腿裤）：', '');
+        if (name === null) return;
+        name = name.trim();
+        if (!name) return showToast('细分名称不能为空', 'err');
+        if (name === '全部') return showToast('不能使用保留名称', 'err');
+        if (state.categories[m].indexOf(name) < 0) {
+          state.categories[m].push(name);
+          saveAll();
+        }
+        window.syncSubSel(name);
+        showToast('已新增二级细分「' + name + '」并选中', 'ok');
+      };
+
       window.syncSubSel();
 
       document.getElementById('f-cfile').onchange = async function (e) {
