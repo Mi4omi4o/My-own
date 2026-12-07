@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+ <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
@@ -92,6 +92,7 @@
       overflow-x: hidden;
       overflow-y: auto;
       -webkit-overflow-scrolling: touch;
+      touch-action: manipulation;
       background-color: var(--bg-base);
       color: var(--text-primary);
       font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
@@ -122,9 +123,16 @@
         linear-gradient(160deg, #070B14 0%, #0D1426 52%, #0A1020 100%);
     }
 
+    button, input, select, textarea, a, label, [onclick] {
+      touch-action: manipulation;
+    }
     button, input, select {
       font-family: inherit;
       color: inherit;
+    }
+    button {
+      -webkit-user-select: none;
+      user-select: none;
     }
     button:focus-visible, input:focus-visible, select:focus-visible, .card-clickable:focus-visible {
       outline: none;
