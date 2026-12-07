@@ -819,6 +819,104 @@
     }
     .loc-badge:hover { filter: brightness(0.96); }
 
+    .seg-control {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px;
+      border-radius: 16px;
+      background: var(--glass-chrome);
+      -webkit-backdrop-filter: var(--blur-card);
+      backdrop-filter: var(--blur-card);
+      border: 1px solid var(--border-glass);
+      box-shadow: var(--specular-top), 0 4px 14px rgba(15, 23, 42, 0.06);
+    }
+    .seg-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 16px;
+      border-radius: 12px;
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 0.18s var(--ease-fluid), color 0.18s ease, box-shadow 0.18s ease;
+    }
+    .seg-btn.active {
+      background: var(--glass-active-bg);
+      color: var(--glass-active-text);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 4px 12px rgba(15, 23, 42, 0.15);
+    }
+
+    .tag-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .tag-warn { background: var(--warn-soft); color: var(--warn); }
+    .tag-danger { background: var(--danger-soft); color: var(--danger); }
+    .tag-ok { background: var(--ok-soft); color: var(--ok); }
+    .tag-muted { background: var(--glass-sub); color: var(--text-muted); border: 1px solid var(--border-subtle); }
+
+    .batch-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 14px;
+      border-radius: 16px;
+      background: var(--accent-soft);
+      border: 1px solid rgba(0, 122, 255, 0.24);
+    }
+
+    .outfit-grid-preview {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(74px, 1fr));
+      gap: 8px;
+    }
+    .outfit-mini-tile {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      padding: 6px;
+      border-radius: 12px;
+      background: var(--glass-sub);
+      border: 1px solid var(--border-subtle);
+      text-align: center;
+      font-size: 11px;
+    }
+    .outfit-mini-tile img {
+      width: 54px;
+      height: 54px;
+      object-fit: contain;
+      border-radius: 8px;
+    }
+
+    .pack-progress-track {
+      width: 100%;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--border-subtle);
+      overflow: hidden;
+    }
+    .pack-progress-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--glass-active-bg);
+      transition: width 0.24s var(--ease-fluid);
+    }
+
     /* Respect accessibility preferences (Liquid Glass checklist) */
     @media (prefers-reduced-transparency: reduce) {
       :root {
@@ -915,7 +1013,12 @@
       sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>',
       moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
       edit: '<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>',
-      plus: '<path d="M12 5v14M5 12h14"/>'
+      plus: '<path d="M12 5v14M5 12h14"/>',
+      suitcase: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M8 12h8"/>',
+      sparkles: '<path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/>',
+      clock: '<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/>',
+      check: '<polyline points="20 6 9 17 4 12"/>',
+      shuffle: '<polyline points="16 3 21 3 21 8"/><line x1="4" y1="20" x2="21" y2="3"/><polyline points="21 16 21 21 16 21"/><line x1="15" y1="15" x2="21" y2="21"/><line x1="4" y1="4" x2="9" y2="9"/>'
     };
 
     function uiIcon(name, size) {
@@ -1056,6 +1159,71 @@
       return arr.indexOf(filterSeason) >= 0;
     }
 
+    function getCurrentSeasonByDate() {
+      var m = new Date().getMonth() + 1;
+      if (m >= 3 && m <= 5) return '春';
+      if (m >= 6 && m <= 8) return '夏';
+      if (m >= 9 && m <= 11) return '秋';
+      return '冬';
+    }
+
+    function getExpiryStatus(expiryDate) {
+      var raw = String(expiryDate || '').trim();
+      if (!raw) return { state: 'none', daysLeft: null, label: '' };
+      var parts = raw.split('-');
+      if (parts.length !== 3) return { state: 'none', daysLeft: null, label: '' };
+      var exp = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+      if (isNaN(exp.getTime())) return { state: 'none', daysLeft: null, label: '' };
+      var now = new Date();
+      var today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      var diffDays = Math.round((exp.getTime() - today.getTime()) / 86400000);
+      if (diffDays < 0) return { state: 'expired', daysLeft: diffDays, label: '已过期 ' + Math.abs(diffDays) + ' 天' };
+      if (diffDays === 0) return { state: 'soon', daysLeft: 0, label: '今日到期' };
+      if (diffDays <= 14) return { state: 'soon', daysLeft: diffDays, label: '剩 ' + diffDays + ' 天临期' };
+      return { state: 'ok', daysLeft: diffDays, label: '保质期至 ' + raw };
+    }
+
+    function getClothCPW(c) {
+      var price = Number(c && c.price) || 0;
+      var wears = Math.max(0, Number(c && c.wearCount) || 0);
+      if (price <= 0 || wears <= 0) return null;
+      return Number((price / wears).toFixed(1));
+    }
+
+    function normalizeOutfitRecord(o) {
+      if (!o || typeof o !== 'object') return null;
+      var clothIds = Array.isArray(o.clothIds) ? o.clothIds.slice() : [];
+      if (!clothIds.length && o.piecesJson) {
+        try {
+          var pcs = JSON.parse(o.piecesJson);
+          if (Array.isArray(pcs)) {
+            pcs.forEach(function (p) {
+              if (p && p.clothId != null) {
+                clothIds.push(p.clothId);
+              } else if (p && p.name) {
+                var m = store.clothes.find(function (c) { return c.name === p.name; });
+                if (m) clothIds.push(m.id);
+              }
+            });
+          }
+        } catch (e) {}
+      }
+      var uniqueIds = [];
+      clothIds.forEach(function (cid) {
+        if (uniqueIds.indexOf(cid) < 0) uniqueIds.push(cid);
+      });
+      return {
+        id: o.id || Date.now(),
+        title: String(o.title || '未命名搭配'),
+        occasion: String(o.occasion || '日常'),
+        clothIds: uniqueIds,
+        piecesJson: o.piecesJson || '',
+        totalPrice: Number(o.totalPrice) || 0,
+        wearCount: Math.max(0, Number(o.wearCount) || 0),
+        lastWornAt: String(o.lastWornAt || '')
+      };
+    }
+
     function formatNowTime() {
       var d = new Date();
       var pad = function (n) { return n < 10 ? '0' + n : '' + n; };
@@ -1176,7 +1344,7 @@
 
     function parseStoreObject(raw) {
       if (!raw) {
-        return { items: [], clothes: [], outfits: [], categories: null, locations: null, scenarios: null, updatedAt: 0 };
+        return { items: [], clothes: [], outfits: [], packingLists: [], categories: null, locations: null, scenarios: null, updatedAt: 0 };
       }
       var obj = typeof raw === 'string' ? JSON.parse(raw) : raw;
       var scenariosObj = (obj.scenarios && typeof obj.scenarios === 'object' && Object.keys(obj.scenarios).length > 0)
@@ -1189,6 +1357,8 @@
         var sc = (it && it.scenario !== undefined) ? String(it.scenario || '').trim() : defaultSc;
         return Object.assign({}, it, {
           scenario: sc,
+          expiryDate: String((it && it.expiryDate) || '').trim(),
+          lowThreshold: Math.max(0, Number(it && it.lowThreshold) || 0),
           nameHistory: normalizeNameHistory(it)
         });
       }) : [];
@@ -1208,6 +1378,7 @@
         items: itemsList,
         clothes: clothesList,
         outfits: Array.isArray(obj.outfits) ? obj.outfits : [],
+        packingLists: Array.isArray(obj.packingLists) ? obj.packingLists : [],
         categories: obj.categories && typeof obj.categories === 'object' ? obj.categories : null,
         locations: obj.locations && typeof obj.locations === 'object' ? normalizeLocationTree(obj.locations) : null,
         scenarios: scenariosObj,
@@ -1281,7 +1452,7 @@
         }
         return parseStoreObject(raw);
       } catch (e) {
-        return { items: [], clothes: [], outfits: [], categories: null, locations: null, scenarios: null, updatedAt: 0 };
+        return { items: [], clothes: [], outfits: [], packingLists: [], categories: null, locations: null, scenarios: null, updatedAt: 0 };
       }
     }
 
@@ -1292,7 +1463,7 @@
         if (fromIdb) return parseStoreObject(fromIdb);
       } catch (e) {}
       var legacy = readDataForToken(token);
-      var hasLegacy = legacy.items.length > 0 || legacy.clothes.length > 0 || legacy.outfits.length > 0 || legacy.updatedAt > 0;
+      var hasLegacy = legacy.items.length > 0 || legacy.clothes.length > 0 || legacy.outfits.length > 0 || (legacy.packingLists && legacy.packingLists.length > 0) || legacy.updatedAt > 0;
       if (hasLegacy) {
         try {
           await idbSet(key, legacy);
@@ -1345,6 +1516,17 @@
       invDrillSegs: [],
       invPickerOpen: false,
       statusFilter: '全部',
+      invSort: 'default',
+      invBatchMode: false,
+      invSelectedIds: [],
+      wardrobeSort: 'default',
+      clothBatchMode: false,
+      clothSelectedIds: [],
+      plannerSubTab: 'packing',
+      draftOutfitClothIds: [],
+      draftOutfitOccasion: '日常',
+      randomOutfitIds: [],
+      randomOutfitSeason: getCurrentSeasonByDate(),
       pieces: [],
       selectedIdx: null,
       stylistCat: '全部',
@@ -1421,6 +1603,7 @@
           items: store.items,
           clothes: store.clothes,
           outfits: store.outfits,
+          packingLists: store.packingLists || [],
           categories: state.categories,
           scenarios: state.scenarios,
           locations: state.scenarios['家中'] || (firstScKey ? state.scenarios[firstScKey] : {}),
@@ -1483,7 +1666,7 @@
 
         if (json.exists && json.data) {
           var cloudObj = parseStoreObject(json.data);
-          var localHasData = store.items.length > 0 || store.clothes.length > 0 || store.outfits.length > 0;
+          var localHasData = store.items.length > 0 || store.clothes.length > 0 || store.outfits.length > 0 || (store.packingLists && store.packingLists.length > 0);
           if (forceOverwrite || !localHasData || cloudObj.updatedAt > (store.updatedAt || 0)) {
             if (!forceOverwrite && state.hasUnsyncedLocal && localHasData) {
               var useCloud = confirm('检测到云端有更新的数据，但本设备存在尚未上传的本地修改。\n点击「确定」使用云端数据覆盖本地；点击「取消」保留本地修改。');
@@ -1510,7 +1693,7 @@
           }
         } else {
           // 云端尚无该令牌数据，若本地有数据则自动初始化推送上去
-          if (store.items.length > 0 || store.clothes.length > 0 || store.outfits.length > 0) {
+          if (store.items.length > 0 || store.clothes.length > 0 || store.outfits.length > 0 || (store.packingLists && store.packingLists.length > 0)) {
             store.updatedAt = Date.now();
             writeDataForToken(reqToken, store);
             await pushCloudSync(false);
@@ -1560,7 +1743,7 @@
         store.updatedAt = Date.now();
       } else {
         // 如果之前已登录另一个令牌，新建令牌则开启全新的独立空白空间，不与旧账号混淆
-        store = { items: [], clothes: [], outfits: [], categories: null, locations: null, scenarios: null, updatedAt: Date.now() };
+        store = { items: [], clothes: [], outfits: [], packingLists: [], categories: null, locations: null, scenarios: null, updatedAt: Date.now() };
         state.categories = JSON.parse(JSON.stringify(DEFAULT_CATS));
         state.scenarios = JSON.parse(JSON.stringify(DEFAULT_SCENARIOS));
         state.activeScenario = '全部';
@@ -1926,7 +2109,7 @@
         { id: 'dashboard', name: '总览', icon: 'dashboard' },
         { id: 'inventory', name: '物品库', icon: 'box' },
         { id: 'wardrobe', name: '衣橱', icon: 'shirt' },
-        { id: 'stylist', name: 'DIY搭配', icon: 'palette' },
+        { id: 'stylist', name: '穿搭/打包', icon: 'suitcase' },
         { id: 'more', name: '设置', icon: 'settings' }
       ];
 
@@ -2178,7 +2361,7 @@
       };
     }
 
-    function renderWardrobeGridHtml() {
+    function getFilteredSortedClothes() {
       var filtered = store.clothes.filter(function (c) {
         if (state.activeScenario !== '全部') {
           if ((c.scenario || '') !== state.activeScenario) return false;
@@ -2201,7 +2384,34 @@
             && !(c.locationPath || '').toLowerCase().includes(k)) return false;
         }
         return true;
-      });
+      }).slice();
+
+      if (state.wardrobeSort === 'price_desc') {
+        filtered.sort(function (a, b) { return (Number(b.price) || 0) - (Number(a.price) || 0); });
+      } else if (state.wardrobeSort === 'price_asc') {
+        filtered.sort(function (a, b) { return (Number(a.price) || 0) - (Number(b.price) || 0); });
+      } else if (state.wardrobeSort === 'wear_desc') {
+        filtered.sort(function (a, b) { return (Number(b.wearCount) || 0) - (Number(a.wearCount) || 0); });
+      } else if (state.wardrobeSort === 'wear_asc') {
+        filtered.sort(function (a, b) { return (Number(a.wearCount) || 0) - (Number(b.wearCount) || 0); });
+      } else if (state.wardrobeSort === 'cpw_asc') {
+        filtered.sort(function (a, b) {
+          var ca = getClothCPW(a); var cb = getClothCPW(b);
+          return (ca === null ? 999999 : ca) - (cb === null ? 999999 : cb);
+        });
+      } else if (state.wardrobeSort === 'cpw_desc') {
+        filtered.sort(function (a, b) {
+          var ca = getClothCPW(a); var cb = getClothCPW(b);
+          return (cb === null ? -1 : cb) - (ca === null ? -1 : ca);
+        });
+      } else if (state.wardrobeSort === 'newest') {
+        filtered.sort(function (a, b) { return (Number(b.id) || 0) - (Number(a.id) || 0); });
+      }
+      return filtered;
+    }
+
+    function renderWardrobeGridHtml() {
+      var filtered = getFilteredSortedClothes();
       if (filtered.length === 0) {
         return '<div class="card" style="color:var(--text-muted);font-size:13px;">没有匹配的衣物，点击「+ 添加衣物」录入。</div>';
       }
@@ -2210,18 +2420,27 @@
         var wears = Math.max(0, Number(c.wearCount) || 0);
         var qty = Math.max(1, Number(c.quantity) || 1);
         var seasonText = formatClothSeasons(normalizeClothSeasons(c));
+        var cpw = getClothCPW(c);
+        var cpwBadge = cpw !== null
+          ? '<span class="tag-pill ' + (cpw <= 10 ? 'tag-ok' : 'tag-muted') + '">单次 ¥' + cpw + '</span>'
+          : (price > 0 && wears === 0 ? '<span class="tag-pill tag-warn">未穿过</span>' : '');
         var imgSrc = safeImgSrc(c.image);
         var hl = state.highlightClothId === c.id ? ' card-highlight' : '';
-        return '<div id="cloth-card-' + c.id + '" class="card' + hl + '" style="display:flex;flex-direction:column;gap:8px;">' +
+        var isChecked = state.clothSelectedIds.indexOf(c.id) >= 0;
+        return '<div id="cloth-card-' + c.id + '" class="card' + hl + '" style="display:flex;flex-direction:column;gap:8px;' + (isChecked ? 'border-color:var(--accent);box-shadow:0 0 0 2px var(--ring);' : '') + '">' +
+          (state.clothBatchMode ? '<label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;cursor:pointer;"><input type="checkbox" ' + (isChecked ? 'checked' : '') + ' onchange="toggleBatchSelect(\'clothes\', ' + c.id + ')" style="width:17px;height:17px;" /><span>选中此衣物</span></label>' : '') +
           (imgSrc ? '<img src="' + imgSrc + '" alt="' + esc(c.name) + '" style="width:100%;height:160px;object-fit:contain;background:var(--glass-sub);border-radius:14px;border:1px solid var(--border-subtle);" />' : '') +
           '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">' +
             '<strong style="font-size:14px;">' + esc(c.name) + (qty > 1 ? (' <span style="font-size:11px;font-weight:600;color:var(--accent-text);background:var(--accent-soft);padding:1px 6px;border-radius:999px;">×' + qty + '件</span>') : '') + '</strong>' +
             '<strong style="font-size:14px;flex-shrink:0;">¥' + price + '</strong>' +
           '</div>' +
-          '<div><button type="button" class="loc-badge" onclick="openQuickMoveClothModal(' + c.id + ')" title="点击快速调整衣物所在情景或位置">' +
-            renderClothLocationHtml(c) +
-            uiIcon('edit', 11) +
-          '</button></div>' +
+          '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
+            '<button type="button" class="loc-badge" onclick="openQuickMoveClothModal(' + c.id + ')" title="点击快速调整衣物所在情景或位置">' +
+              renderClothLocationHtml(c) +
+              uiIcon('edit', 11) +
+            '</button>' +
+            cpwBadge +
+          '</div>' +
           '<div style="font-size:12px;color:var(--text-muted);">' + esc(c.mainCat || '') + (c.subCat ? ' · ' + esc(c.subCat) : '') + ' · ' + esc(c.color || '') + '</div>' +
           '<div style="font-size:12px;color:var(--text-muted);">材质：' + esc(c.material || '未填') + ' · 季节：' + esc(seasonText) + '</div>' +
           '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 9px;background:var(--glass-sub);border:1px solid var(--border-subtle);border-radius:12px;font-size:12px;">' +
@@ -2239,7 +2458,7 @@
             '</div>' +
           '</div>' +
           '<div style="display:flex;gap:6px;border-top:1px solid var(--border-subtle);padding-top:10px;">' +
-            '<button type="button" class="btn-dark" style="flex:1;padding:6px;" onclick="putOnBoard(' + c.id + ')">去搭配</button>' +
+            '<button type="button" class="btn-dark" style="flex:1;padding:6px;" onclick="addClothToOutfitDraft(' + c.id + ')">加入穿搭</button>' +
             '<button type="button" class="btn-light" onclick="openClothForm(' + c.id + ')">编辑</button>' +
             '<button type="button" class="btn-light" style="color:var(--danger);" onclick="delCloth(' + c.id + ')">删除</button>' +
           '</div>' +
@@ -2269,10 +2488,18 @@
         var totalVal = formatMoney(scopedClothes.reduce(function (a, b) {
           return a + (Number(b.price) || 0) * Math.max(1, Number(b.quantity) || 1);
         }, 0));
+        var unwornCnt = scopedClothes.filter(function (c) { return (Number(c.wearCount) || 0) === 0; }).length;
         var lowItems = scopedItems.filter(function (i) {
           return i.status === '用完' || i.status === '偏低' || Number(i.quantity) <= 0;
         });
+        var expiryItems = scopedItems.filter(function (i) {
+          var es = getExpiryStatus(i.expiryDate);
+          return es.state === 'expired' || es.state === 'soon';
+        }).sort(function (a, b) {
+          return (getExpiryStatus(a.expiryDate).daysLeft || 0) - (getExpiryStatus(b.expiryDate).daysLeft || 0);
+        });
         var scNames = getScenarioNames();
+        var packCnt = (store.packingLists || []).length;
 
         mainEl.innerHTML =
           '<div class="card" style="display:flex;flex-direction:column;gap:12px;">' +
@@ -2319,13 +2546,30 @@
             '</div>' +
             '<div class="card-clickable" tabindex="0" role="button" onclick="goTab(\'wardrobe\')">' +
               '<div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--text-muted);"><span>' + (curSc === '全部' ? '衣橱单品' : (esc(curSc) + '衣物')) + '</span><span>›</span></div>' +
-              '<div style="font-size:24px;font-weight:700;margin-top:6px;">' + totalClothQty + ' <span style="font-size:13px;font-weight:500;color:var(--text-muted);">件</span></div>' +
+              '<div style="font-size:24px;font-weight:700;margin-top:6px;">' + totalClothQty + ' <span style="font-size:13px;font-weight:500;color:var(--text-muted);">件</span>' + (unwornCnt > 0 ? (' <span style="font-size:11px;font-weight:600;color:var(--warn);">(' + unwornCnt + '件未穿)</span>') : '') + '</div>' +
             '</div>' +
             '<div class="card-clickable" tabindex="0" role="button" onclick="goTab(\'wardrobe\')">' +
               '<div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--text-muted);"><span>衣物总价值</span><span>›</span></div>' +
               '<div style="font-size:24px;font-weight:700;margin-top:6px;">¥' + totalVal + '</div>' +
             '</div>' +
           '</div>' +
+
+          (expiryItems.length > 0
+            ? '<div class="card-clickable" tabindex="0" role="button" onclick="goTab(\'inventory\', { statusFilter: \'临期过期\', resetLoc: true })">' +
+                '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">' +
+                  '<span style="font-weight:700;display:inline-flex;align-items:center;gap:7px;color:var(--danger);">' + uiIcon('clock', 16) + '<span>保质期临期 / 过期提醒（' + expiryItems.length + '）</span></span>' +
+                  '<span style="font-size:12px;color:var(--text-muted);">查看物品库 ›</span>' +
+                '</div>' +
+                expiryItems.map(function (it) {
+                  var es = getExpiryStatus(it.expiryDate);
+                  var locLabel = (it.scenario ? (it.scenario + (it.locationPath ? ' · ' + it.locationPath : '')) : (it.locationPath || '未标位置'));
+                  return '<div onclick="event.stopPropagation();openItemForm(' + it.id + ')" style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--border-subtle);font-size:13px;">' +
+                    '<div><strong>' + esc(it.name) + '</strong> · <span style="color:var(--text-muted);">' + esc(locLabel) + '</span></div>' +
+                    '<span class="tag-pill ' + (es.state === 'expired' ? 'tag-danger' : 'tag-warn') + '">' + esc(es.label) + '</span>' +
+                  '</div>';
+                }).join('') +
+              '</div>'
+            : '') +
 
           '<div class="card-clickable" tabindex="0" role="button" onclick="goTab(\'inventory\', { statusFilter: \'待补货\', resetLoc: true })">' +
             '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">' +
@@ -2345,12 +2589,12 @@
 
           '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;">' +
             '<div class="card-clickable" tabindex="0" role="button" onclick="goTab(\'stylist\')">' +
-              '<div style="display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:700;"><span style="display:inline-flex;align-items:center;gap:6px;">' + uiIcon('palette', 15) + '<span>DIY 穿搭画板</span></span><span>›</span></div>' +
-              '<div style="font-size:12px;color:var(--text-muted);margin-top:4px;">已保存 ' + outfits.length + ' 套搭配方案</div>' +
+              '<div style="display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:700;"><span style="display:inline-flex;align-items:center;gap:6px;">' + uiIcon('suitcase', 15) + '<span>打包迁移 & 今日穿搭</span></span><span>›</span></div>' +
+              '<div style="font-size:12px;color:var(--text-muted);margin-top:4px;">' + packCnt + ' 个打包清单 · ' + outfits.length + ' 套穿搭方案</div>' +
             '</div>' +
             '<div class="card-clickable" tabindex="0" role="button" onclick="goTab(\'more\')">' +
               '<div style="display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:700;"><span style="display:inline-flex;align-items:center;gap:6px;">' + uiIcon('key', 15) + '<span>情景、同步与设置</span></span><span>›</span></div>' +
-              '<div style="font-size:12px;color:var(--text-muted);margin-top:4px;">大情景、五级位置、分类与同步</div>' +
+              '<div style="font-size:12px;color:var(--text-muted);margin-top:4px;">大情景、五级位置、压缩与同步</div>' +
             '</div>' +
           '</div>';
       } else if (state.tab === 'inventory') {
@@ -2366,9 +2610,41 @@
           if (state.statusFilter === '待补货') {
             return i.status === '用完' || i.status === '偏低' || Number(i.quantity) <= 0;
           }
+          if (state.statusFilter === '临期过期') {
+            var es = getExpiryStatus(i.expiryDate);
+            return es.state === 'expired' || es.state === 'soon';
+          }
           if (state.statusFilter !== '全部' && i.status !== state.statusFilter) return false;
           return true;
-        });
+        }).slice();
+
+        if (state.invSort === 'qty_asc') {
+          list.sort(function (a, b) { return (Number(a.quantity) || 0) - (Number(b.quantity) || 0); });
+        } else if (state.invSort === 'qty_desc') {
+          list.sort(function (a, b) { return (Number(b.quantity) || 0) - (Number(a.quantity) || 0); });
+        } else if (state.invSort === 'expiry_asc') {
+          list.sort(function (a, b) {
+            var da = getExpiryStatus(a.expiryDate).daysLeft;
+            var db = getExpiryStatus(b.expiryDate).daysLeft;
+            return (da === null ? 999999 : da) - (db === null ? 999999 : db);
+          });
+        } else if (state.invSort === 'newest') {
+          list.sort(function (a, b) { return (Number(b.id) || 0) - (Number(a.id) || 0); });
+        }
+
+        var visibleIds = list.map(function (x) { return x.id; });
+        var invBatchHtml = state.invBatchMode
+          ? '<div class="batch-bar">' +
+              '<div style="font-size:12px;font-weight:600;">已选 <strong>' + state.invSelectedIds.length + '</strong> 项物品</div>' +
+              '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+                '<button type="button" class="btn-xs" onclick="selectAllBatch(\'items\', [' + visibleIds.join(',') + '])">全选当前</button>' +
+                '<button type="button" class="btn-xs" onclick="clearBatchSel(\'items\')">清空勾选</button>' +
+                '<button type="button" class="btn-dark" style="padding:5px 10px;font-size:12px;" onclick="openBatchMoveModal(\'items\')">批量迁移位置</button>' +
+                '<button type="button" class="btn-xs" style="color:var(--danger);" onclick="batchDeleteSelected(\'items\')">批量删除</button>' +
+                '<button type="button" class="btn-xs" onclick="state.invBatchMode=false;state.invSelectedIds=[];renderView();">完成</button>' +
+              '</div>' +
+            '</div>'
+          : '';
 
         mainEl.innerHTML =
           '<div class="card" style="position:relative;z-index:30;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">' +
@@ -2376,13 +2652,24 @@
               renderInvCascadePickerHtml() +
               (state.invDrillSegs.length > 0 ? '<button type="button" class="btn-xs" onclick="resetInvLevelOption(event);state.invPickerOpen=false;renderView();">重置</button>' : '') +
               '<select class="field-select" style="width:auto;" onchange="state.statusFilter=this.value;renderView()">' +
-                ['全部', '待补货', '充足', '偏低', '用完'].map(function (st) {
+                ['全部', '待补货', '临期过期', '充足', '偏低', '用完'].map(function (st) {
                   return '<option value="' + st + '"' + (state.statusFilter === st ? ' selected' : '') + '>状态：' + st + '</option>';
                 }).join('') +
               '</select>' +
+              '<select class="field-select" style="width:auto;" onchange="state.invSort=this.value;renderView()">' +
+                '<option value="default"' + (state.invSort === 'default' ? ' selected' : '') + '>排序：默认</option>' +
+                '<option value="expiry_asc"' + (state.invSort === 'expiry_asc' ? ' selected' : '') + '>排序：临期优先</option>' +
+                '<option value="qty_asc"' + (state.invSort === 'qty_asc' ? ' selected' : '') + '>排序：余量最少</option>' +
+                '<option value="qty_desc"' + (state.invSort === 'qty_desc' ? ' selected' : '') + '>排序：余量最多</option>' +
+                '<option value="newest"' + (state.invSort === 'newest' ? ' selected' : '') + '>排序：最新录入</option>' +
+              '</select>' +
             '</div>' +
-            '<button type="button" class="btn-dark" onclick="openItemForm()">+ 新增物品</button>' +
+            '<div style="display:flex;gap:6px;flex-shrink:0;">' +
+              '<button type="button" class="btn-light" onclick="state.invBatchMode=!state.invBatchMode;state.invSelectedIds=[];renderView();">' + (state.invBatchMode ? '退出批量' : '批量管理') + '</button>' +
+              '<button type="button" class="btn-dark" onclick="openItemForm()">+ 新增物品</button>' +
+            '</div>' +
           '</div>' +
+          invBatchHtml +
           '<div class="grid-cards">' +
             (list.length === 0
               ? '<div class="card" style="color:var(--text-muted);font-size:13px;">暂无符合条件的物品，点击「+ 新增物品」添加。</div>'
@@ -2390,19 +2677,27 @@
                   var hist = normalizeNameHistory(it);
                   var imgSrc = safeImgSrc(it.image);
                   var hl = state.highlightItemId === it.id ? ' card-highlight' : '';
+                  var isChecked = state.invSelectedIds.indexOf(it.id) >= 0;
+                  var es = getExpiryStatus(it.expiryDate);
+                  var expiryBadge = es.state !== 'none'
+                    ? ('<span class="tag-pill ' + (es.state === 'expired' ? 'tag-danger' : (es.state === 'soon' ? 'tag-warn' : 'tag-muted')) + '">' + uiIcon('clock', 11) + esc(es.label) + '</span>')
+                    : '';
+                  var threshText = Number(it.lowThreshold) > 0 ? (' · ≤' + it.lowThreshold + '提醒') : '';
                   var locIcon = it.scenario ? getScenarioIcon(it.scenario, 12) : uiIcon('pin', 12);
                   var locText = it.scenario
                     ? (it.scenario + (it.locationPath ? ' · ' + it.locationPath : ''))
                     : (it.locationPath || '未填写位置');
-                  return '<div id="item-card-' + it.id + '" class="card' + hl + '" style="display:flex;flex-direction:column;gap:8px;">' +
+                  return '<div id="item-card-' + it.id + '" class="card' + hl + '" style="display:flex;flex-direction:column;gap:8px;' + (isChecked ? 'border-color:var(--accent);box-shadow:0 0 0 2px var(--ring);' : '') + '">' +
                     '<div style="display:flex;gap:10px;align-items:center;">' +
+                      (state.invBatchMode ? '<input type="checkbox" ' + (isChecked ? 'checked' : '') + ' onchange="toggleBatchSelect(\'items\', ' + it.id + ')" style="width:18px;height:18px;cursor:pointer;flex-shrink:0;" />' : '') +
                       (imgSrc ? '<img src="' + imgSrc + '" alt="' + esc(it.name) + '" style="width:52px;height:52px;object-fit:cover;border-radius:12px;border:1px solid var(--border-subtle);" />' : '') +
                       '<div style="flex:1;min-width:0;">' +
                         '<div style="font-weight:700;font-size:14px;">' + esc(it.name) + '</div>' +
                         '<div style="font-size:12px;color:var(--text-muted);word-break:break-all;display:inline-flex;align-items:center;gap:4px;">' + locIcon + '<span>' + esc(locText) + '</span></div>' +
-                        '<div style="font-size:12px;color:var(--text-muted);">余量：<strong>' + (Number(it.quantity) || 0) + '</strong> ' + esc(it.unit || '件') + ' · ' + esc(it.status || '充足') + '</div>' +
+                        '<div style="font-size:12px;color:var(--text-muted);">余量：<strong>' + (Number(it.quantity) || 0) + '</strong> ' + esc(it.unit || '件') + ' · ' + esc(it.status || '充足') + esc(threshText) + '</div>' +
                       '</div>' +
                     '</div>' +
+                    (expiryBadge ? '<div>' + expiryBadge + '</div>' : '') +
                     '<div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--border-subtle);padding-top:10px;gap:6px;">' +
                       '<div style="display:flex;gap:6px;">' +
                         '<button type="button" class="btn-light" aria-label="减少数量" onclick="changeQty(' + it.id + ', -1)">-</button>' +
@@ -2423,6 +2718,19 @@
           ? ['全部'].concat(state.categories[state.filterMain])
           : ['全部'];
         var clothScOpts = ['全部'].concat(getScenarioNames()).concat(['__UNASSIGNED__']);
+        var visibleClothIds = getFilteredSortedClothes().map(function (c) { return c.id; });
+        var clothBatchHtml = state.clothBatchMode
+          ? '<div class="batch-bar">' +
+              '<div style="font-size:12px;font-weight:600;">已选 <strong>' + state.clothSelectedIds.length + '</strong> 件衣物</div>' +
+              '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+                '<button type="button" class="btn-xs" onclick="selectAllBatch(\'clothes\', [' + visibleClothIds.join(',') + '])">全选当前</button>' +
+                '<button type="button" class="btn-xs" onclick="clearBatchSel(\'clothes\')">清空勾选</button>' +
+                '<button type="button" class="btn-dark" style="padding:5px 10px;font-size:12px;" onclick="openBatchMoveModal(\'clothes\')">批量迁移情景/位置</button>' +
+                '<button type="button" class="btn-xs" style="color:var(--danger);" onclick="batchDeleteSelected(\'clothes\')">批量删除</button>' +
+                '<button type="button" class="btn-xs" onclick="state.clothBatchMode=false;state.clothSelectedIds=[];renderView();">完成</button>' +
+              '</div>' +
+            '</div>'
+          : '';
 
         mainEl.innerHTML =
           '<div class="card" style="display:flex;flex-direction:column;gap:10px;">' +
@@ -2433,7 +2741,10 @@
                   return '<button type="button" class="chip-btn' + (active ? ' active' : '') + '" onclick="selectFilterMain(\'' + encArg(m) + '\')">' + esc(m) + '</button>';
                 }).join('') +
               '</div>' +
-              '<button type="button" class="btn-dark" onclick="openClothForm()">+ 添加衣物</button>' +
+              '<div style="display:flex;gap:6px;flex-shrink:0;">' +
+                '<button type="button" class="btn-light" onclick="state.clothBatchMode=!state.clothBatchMode;state.clothSelectedIds=[];renderView();">' + (state.clothBatchMode ? '退出批量' : '批量移动') + '</button>' +
+                '<button type="button" class="btn-dark" onclick="openClothForm()">+ 添加衣物</button>' +
+              '</div>' +
             '</div>' +
             (subs.length > 1
               ? '<div style="display:flex;flex-wrap:wrap;gap:6px;">' +
@@ -2467,89 +2778,234 @@
                   return '<option value="' + se + '"' + (state.filterSeason === se ? ' selected' : '') + '>季节：' + se + '</option>';
                 }).join('') +
               '</select>' +
+              '<select class="field-select" style="width:auto;" onchange="state.wardrobeSort=this.value;renderView();">' +
+                '<option value="default"' + (state.wardrobeSort === 'default' ? ' selected' : '') + '>排序：默认</option>' +
+                '<option value="cpw_asc"' + (state.wardrobeSort === 'cpw_asc' ? ' selected' : '') + '>排序：单次最划算</option>' +
+                '<option value="cpw_desc"' + (state.wardrobeSort === 'cpw_desc' ? ' selected' : '') + '>排序：单次成本高</option>' +
+                '<option value="wear_asc"' + (state.wardrobeSort === 'wear_asc' ? ' selected' : '') + '>排序：压箱底(穿次少)</option>' +
+                '<option value="wear_desc"' + (state.wardrobeSort === 'wear_desc' ? ' selected' : '') + '>排序：最常穿</option>' +
+                '<option value="price_desc"' + (state.wardrobeSort === 'price_desc' ? ' selected' : '') + '>排序：价格高→低</option>' +
+                '<option value="price_asc"' + (state.wardrobeSort === 'price_asc' ? ' selected' : '') + '>排序：价格低→高</option>' +
+                '<option value="newest"' + (state.wardrobeSort === 'newest' ? ' selected' : '') + '>排序：最新录入</option>' +
+              '</select>' +
               '<input id="wardrobe-mat-input" class="field-input" type="text" value="' + esc(state.filterMaterial) + '" oninput="state.filterMaterial=this.value;updateWardrobeGridOnly();" placeholder="按材质、名称或位置筛选（如 棉、学校）" style="flex:1;min-width:160px;" />' +
             '</div>' +
           '</div>' +
-
+          clothBatchHtml +
           '<div id="wardrobe-grid" class="grid-cards">' +
             renderWardrobeGridHtml() +
           '</div>';
       } else if (state.tab === 'stylist') {
-        var resolvedPieces = state.pieces.map(resolvePieceDisplay);
-        var sumPrice = formatMoney(resolvedPieces.reduce(function (a, b) { return a + (Number(b.price) || 0); }, 0));
-        var stylistCats = ['全部'].concat(Object.keys(state.categories));
-        if (state.stylistCat !== '全部' && !state.categories[state.stylistCat]) state.stylistCat = '全部';
-        var effectiveStylistSc = state.stylistScenario === '跟随当前' ? curSc : state.stylistScenario;
-        var pickerClothes = clothes.filter(function (c) {
-          if (effectiveStylistSc !== '全部' && (c.scenario || '') !== effectiveStylistSc) return false;
-          if (state.stylistCat !== '全部' && c.mainCat !== state.stylistCat) return false;
-          return true;
-        });
-        mainEl.innerHTML =
-          '<div class="card" style="display:flex;flex-direction:column;gap:10px;">' +
-            '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">' +
-              '<div style="display:inline-flex;align-items:center;gap:7px;">' + uiIcon('palette', 16) + '<strong>DIY 穿搭画板</strong> <span style="font-size:12px;color:var(--text-muted);">（搭配总价 ¥' + sumPrice + '）</span></div>' +
-              '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
-                '<button type="button" class="btn-light" onclick="zoomPiece(0.15)">放大</button>' +
-                '<button type="button" class="btn-light" onclick="zoomPiece(-0.15)">缩小</button>' +
-                '<button type="button" class="btn-light" onclick="movePieceLayer(1)">上移图层</button>' +
-                '<button type="button" class="btn-light" onclick="movePieceLayer(-1)">下移图层</button>' +
-                '<button type="button" class="btn-light" onclick="delPiece()">移除选中</button>' +
-                '<button type="button" class="btn-light" style="color:var(--danger);" onclick="clearBoard()">清空</button>' +
-                '<button type="button" class="btn-dark" onclick="saveOutfit()">保存搭配</button>' +
-              '</div>' +
+        var packs = Array.isArray(store.packingLists) ? store.packingLists : [];
+        var normOutfits = outfits.map(normalizeOutfitRecord).filter(Boolean);
+        var subTabHtml =
+          '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">' +
+            '<div class="seg-control" role="tablist">' +
+              '<button type="button" role="tab" aria-selected="' + (state.plannerSubTab === 'packing' ? 'true' : 'false') + '" class="seg-btn' + (state.plannerSubTab === 'packing' ? ' active' : '') + '" onclick="state.plannerSubTab=\'packing\';renderView();">' + uiIcon('suitcase', 15) + '<span>打包迁移 (' + packs.length + ')</span></button>' +
+              '<button type="button" role="tab" aria-selected="' + (state.plannerSubTab === 'outfits' ? 'true' : 'false') + '" class="seg-btn' + (state.plannerSubTab === 'outfits' ? ' active' : '') + '" onclick="state.plannerSubTab=\'outfits\';renderView();">' + uiIcon('sparkles', 15) + '<span>今日穿搭 (' + normOutfits.length + ')</span></button>' +
             '</div>' +
-            '<div id="outfit-board" class="outfit-board">' +
-              state.pieces.map(function (p, idx) {
-                var disp = resolvedPieces[idx];
-                return '<div class="piece-item ' + (state.selectedIdx === idx ? 'active' : '') + '" data-pidx="' + idx + '" onpointerdown="startDrag(event,' + idx + ')" style="left:' + p.x + 'px;top:' + p.y + 'px;transform:scale(' + (p.scale || 1) + ');">' +
-                  (disp.image
-                    ? '<img src="' + disp.image + '" alt="' + esc(disp.name) + '" style="width:110px;height:110px;object-fit:contain;pointer-events:none;" />'
-                    : '<div style="background:var(--glass-card);border:1px solid var(--border-subtle);padding:6px 10px;border-radius:10px;font-size:12px;">' + esc(disp.name) + '</div>') +
+            (state.plannerSubTab === 'packing'
+              ? '<button type="button" class="btn-dark" onclick="openCreatePackingModal()">+ 新建打包迁移清单</button>'
+              : '<button type="button" class="btn-dark" onclick="rollRandomOutfit()">' + uiIcon('shuffle', 14) + '<span>随机抽一套今日穿搭</span></button>') +
+          '</div>';
+
+        if (state.plannerSubTab === 'packing') {
+          var packsHtml = packs.length === 0
+            ? '<div class="card" style="display:flex;flex-direction:column;gap:8px;align-items:flex-start;">' +
+                '<div style="font-weight:700;display:inline-flex;align-items:center;gap:6px;">' + uiIcon('suitcase', 16) + '<span>还没有打包迁移清单</span></div>' +
+                '<div style="font-size:13px;color:var(--text-muted);line-height:1.5;">适合周末/寒暑假往返「家中 ↔ 学校 ↔ 父母家」：勾选要带走的衣物与物品，装箱时逐项打勾防遗漏，到达后一键批量迁移所在大情景！</div>' +
+                '<button type="button" class="btn-dark" onclick="openCreatePackingModal()">+ 立即新建打包清单</button>' +
+              '</div>'
+            : packs.map(function (pk) {
+                var entries = Array.isArray(pk.entries) ? pk.entries : [];
+                var packedCnt = entries.filter(function (e) { return e.packed; }).length;
+                var pct = entries.length ? Math.round((packedCnt / entries.length) * 100) : 0;
+                return '<div class="card" style="display:flex;flex-direction:column;gap:10px;">' +
+                  '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
+                    '<div>' +
+                      '<div style="font-weight:700;font-size:15px;">' + esc(pk.title) + '</div>' +
+                      '<div style="font-size:12px;color:var(--text-muted);margin-top:2px;display:inline-flex;align-items:center;gap:5px;">' +
+                        getScenarioIcon(pk.fromScenario, 12) + '<span>' + esc(pk.fromScenario || '任意情景') + '</span>' +
+                        '<span>→</span>' +
+                        getScenarioIcon(pk.toScenario, 12) + '<strong>' + esc(pk.toScenario || '未指定') + '</strong>' +
+                        (pk.migratedAt ? (' · <span class="tag-pill tag-ok">已于 ' + esc(pk.migratedAt) + ' 迁移</span>') : '') +
+                      '</div>' +
+                    '</div>' +
+                    '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+                      '<button type="button" class="btn-light" onclick="openEditPackingItemsModal(' + pk.id + ')">+ 增减物品/衣物</button>' +
+                      '<button type="button" class="btn-dark" style="padding:6px 12px;font-size:12px;" onclick="executePackingMigration(' + pk.id + ')">' + uiIcon('check', 13) + '<span>一键迁移到「' + esc(pk.toScenario || '目标') + '」</span></button>' +
+                      '<button type="button" class="btn-light" style="color:var(--danger);" onclick="delPackingList(' + pk.id + ')">删除</button>' +
+                    '</div>' +
+                  '</div>' +
+                  '<div style="display:flex;flex-direction:column;gap:5px;">' +
+                    '<div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-muted);">' +
+                      '<span>装箱进度：' + packedCnt + ' / ' + entries.length + '</span><span>' + pct + '%</span>' +
+                    '</div>' +
+                    '<div class="pack-progress-track"><div class="pack-progress-fill" style="width:' + pct + '%;"></div></div>' +
+                  '</div>' +
+                  (entries.length === 0
+                    ? '<div style="font-size:12px;color:var(--text-muted);">清单为空，点击「+ 增减物品/衣物」挑选要带走的东西。</div>'
+                    : '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:6px;">' +
+                        entries.map(function (ent, idx) {
+                          var liveObj = ent.kind === 'cloth'
+                            ? store.clothes.find(function (c) { return c.id === ent.refId; })
+                            : store.items.find(function (i) { return i.id === ent.refId; });
+                          var nm = (liveObj && liveObj.name) || ent.name || '已删除条目';
+                          var curLoc = liveObj ? (liveObj.scenario || '未标情景') : '已删除';
+                          return '<label style="display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:12px;background:var(--glass-sub);border:1px solid var(--border-subtle);cursor:pointer;font-size:12px;' + (ent.packed ? 'opacity:0.72;' : '') + '">' +
+                            '<input type="checkbox" ' + (ent.packed ? 'checked' : '') + ' onchange="togglePackingEntry(' + pk.id + ',' + idx + ')" style="width:16px;height:16px;flex-shrink:0;" />' +
+                            '<span style="color:var(--text-muted);">' + uiIcon(ent.kind === 'cloth' ? 'shirt' : 'box', 13) + '</span>' +
+                            '<div style="flex:1;min-width:0;">' +
+                              '<div style="font-weight:600;' + (ent.packed ? 'text-decoration:line-through;' : '') + 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(nm) + '</div>' +
+                              '<div style="font-size:10px;color:var(--text-muted);">当前在：' + esc(curLoc) + '</div>' +
+                            '</div>' +
+                          '</label>';
+                        }).join('') +
+                      '</div>') +
+                '</div>';
+              }).join('');
+
+          mainEl.innerHTML = subTabHtml + packsHtml;
+        } else {
+          var randClothes = state.randomOutfitIds.map(function (cid) {
+            return store.clothes.find(function (c) { return c.id === cid; });
+          }).filter(Boolean);
+          var randPrice = formatMoney(randClothes.reduce(function (a, b) { return a + (Number(b.price) || 0); }, 0));
+
+          var draftClothes = state.draftOutfitClothIds.map(function (cid) {
+            return store.clothes.find(function (c) { return c.id === cid; });
+          }).filter(Boolean);
+          var draftPrice = formatMoney(draftClothes.reduce(function (a, b) { return a + (Number(b.price) || 0); }, 0));
+
+          var stylistCats = ['全部'].concat(Object.keys(state.categories));
+          if (state.stylistCat !== '全部' && !state.categories[state.stylistCat]) state.stylistCat = '全部';
+          var effectiveStylistSc = state.stylistScenario === '跟随当前' ? curSc : state.stylistScenario;
+          var pickerClothes = clothes.filter(function (c) {
+            if (effectiveStylistSc !== '全部' && (c.scenario || '') !== effectiveStylistSc) return false;
+            if (state.stylistCat !== '全部' && c.mainCat !== state.stylistCat) return false;
+            return true;
+          });
+
+          function renderMiniTilesHtml(cList) {
+            if (!cList.length) return '<div style="font-size:12px;color:var(--text-muted);padding:6px 0;">暂未选择衣物</div>';
+            return '<div class="outfit-grid-preview">' +
+              cList.map(function (c) {
+                var src = safeImgSrc(c.image);
+                return '<div class="outfit-mini-tile">' +
+                  (src ? '<img src="' + src + '" alt="' + esc(c.name) + '" />' : '<div style="width:54px;height:54px;display:flex;align-items:center;justify-content:center;color:var(--text-muted);">' + uiIcon('shirt', 22) + '</div>') +
+                  '<div style="width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;">' + esc(c.name) + '</div>' +
+                  '<div style="font-size:10px;color:var(--text-muted);">' + esc(c.scenario || '未标') + '</div>' +
                 '</div>';
               }).join('') +
-            '</div>' +
-            '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
-              '<select class="field-select" style="width:auto;padding:6px 10px;font-size:12px;" onchange="state.stylistScenario=this.value;renderView();">' +
-                '<option value="跟随当前"' + (state.stylistScenario === '跟随当前' ? ' selected' : '') + '>情景：跟随当前（' + esc(curSc) + '）</option>' +
-                '<option value="全部"' + (state.stylistScenario === '全部' ? ' selected' : '') + '>情景：全部情景</option>' +
-                getScenarioNames().map(function (sc) {
-                  return '<option value="' + esc(sc) + '"' + (state.stylistScenario === sc ? ' selected' : '') + '>情景：' + esc(sc) + '</option>';
-                }).join('') +
-              '</select>' +
-              '<select class="field-select" style="width:auto;padding:6px 10px;font-size:12px;" onchange="state.stylistCat=this.value;renderView();">' +
-                stylistCats.map(function (cat) {
-                  return '<option value="' + esc(cat) + '"' + (state.stylistCat === cat ? ' selected' : '') + '>分类：' + esc(cat) + '</option>';
-                }).join('') +
-              '</select>' +
-              '<span style="font-size:11px;color:var(--text-muted);">点击下方衣物添加到画板（共 ' + pickerClothes.length + ' 件）</span>' +
-            '</div>' +
-            '<div style="display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;">' +
-              (pickerClothes.length === 0
-                ? '<div style="font-size:12px;color:var(--text-muted);padding:4px 0;">该筛选下暂无衣物</div>'
-                : pickerClothes.map(function (c) {
-                    var thumb = safeImgSrc(c.image);
-                    return '<button type="button" class="btn-light" style="flex-shrink:0;display:inline-flex;align-items:center;gap:6px;" onclick="putOnBoard(' + c.id + ')">' +
-                      (thumb ? '<img src="' + thumb + '" alt="" style="width:22px;height:22px;object-fit:contain;border-radius:5px;background:var(--glass-sub);" />' : '') +
-                      '<span>+ ' + esc(c.name) + (c.scenario ? (' [' + esc(c.scenario) + ']') : '') + ' (¥' + formatMoney(c.price) + ')</span>' +
-                    '</button>';
-                  }).join('')) +
-            '</div>' +
-          '</div>' +
-          '<div class="card">' +
-            '<div style="font-weight:700;margin-bottom:8px;">已保存的搭配（' + outfits.length + '）</div>' +
-            (outfits.length === 0
-              ? '<div style="font-size:12px;color:var(--text-muted);">暂无已保存搭配</div>'
-              : outfits.map(function (o) {
-                  return '<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-top:1px solid var(--border-subtle);font-size:13px;">' +
-                    '<span><strong>' + esc(o.title) + '</strong> · ¥' + formatMoney(o.totalPrice) + '</span>' +
+            '</div>';
+          }
+
+          mainEl.innerHTML =
+            subTabHtml +
+            '<div class="card" style="display:flex;flex-direction:column;gap:10px;">' +
+              '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">' +
+                '<div style="display:inline-flex;align-items:center;gap:7px;">' + uiIcon('sparkles', 16) + '<strong>今日穿搭随机推荐</strong> <span style="font-size:12px;color:var(--text-muted);">（按当前情景：' + esc(curSc) + '）</span></div>' +
+                '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">' +
+                  '<select class="field-select" style="width:auto;padding:5px 9px;font-size:12px;" onchange="state.randomOutfitSeason=this.value;rollRandomOutfit();">' +
+                    ['全部', '春', '夏', '秋', '冬'].map(function (se) {
+                      return '<option value="' + se + '"' + (state.randomOutfitSeason === se ? ' selected' : '') + '>季节：' + se + '</option>';
+                    }).join('') +
+                  '</select>' +
+                  '<button type="button" class="btn-light" onclick="rollRandomOutfit()">' + uiIcon('shuffle', 13) + '<span>换一套</span></button>' +
+                '</div>' +
+              '</div>' +
+              (randClothes.length === 0
+                ? '<div style="font-size:12px;color:var(--text-muted);">点击右上角「随机抽一套今日穿搭」，自动从当前情景与季节的衣物里组合一套今日造型。</div>'
+                : renderMiniTilesHtml(randClothes) +
+                  '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;border-top:1px solid var(--border-subtle);padding-top:8px;">' +
+                    '<span style="font-size:12px;color:var(--text-muted);">共 ' + randClothes.length + ' 件 · 总价 ¥' + randPrice + '</span>' +
                     '<div style="display:flex;gap:6px;">' +
-                      '<button type="button" class="btn-light" onclick="loadOutfit(' + o.id + ')">载入</button>' +
-                      '<button type="button" class="btn-light" style="color:var(--danger);" onclick="delOutfit(' + o.id + ')">删除</button>' +
+                      '<button type="button" class="btn-light" onclick="saveRandomOutfit()">存为常用搭配</button>' +
+                      '<button type="button" class="btn-dark" style="padding:6px 12px;font-size:12px;" onclick="wearClothIdsToday([' + randClothes.map(function (x) { return x.id; }).join(',') + '])">今日穿这套 (全部穿+1)</button>' +
                     '</div>' +
-                  '</div>';
-                }).join('')) +
-          '</div>';
+                  '</div>') +
+            '</div>' +
+
+            '<div class="card" style="display:flex;flex-direction:column;gap:10px;">' +
+              '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;">' +
+                '<div style="display:inline-flex;align-items:center;gap:7px;">' + uiIcon('shirt', 16) + '<strong>快速点选成套</strong> <span style="font-size:12px;color:var(--text-muted);">（已选 ' + draftClothes.length + ' 件 · ¥' + draftPrice + '）</span></div>' +
+                '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">' +
+                  '<select class="field-select" style="width:auto;padding:5px 9px;font-size:12px;" onchange="state.draftOutfitOccasion=this.value;">' +
+                    ['日常', '上课', '通勤', '运动', '约会', '居家'].map(function (oc) {
+                      return '<option value="' + oc + '"' + (state.draftOutfitOccasion === oc ? ' selected' : '') + '>场合：' + oc + '</option>';
+                    }).join('') +
+                  '</select>' +
+                  (draftClothes.length > 0 ? '<button type="button" class="btn-light" onclick="wearClothIdsToday([' + draftClothes.map(function (x) { return x.id; }).join(',') + '])">今日穿这套</button>' : '') +
+                  (draftClothes.length > 0 ? '<button type="button" class="btn-light" style="color:var(--danger);" onclick="clearDraftOutfit()">清空</button>' : '') +
+                  '<button type="button" class="btn-dark" onclick="saveDraftOutfit()">保存搭配</button>' +
+                '</div>' +
+              '</div>' +
+              renderMiniTilesHtml(draftClothes) +
+              '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;border-top:1px solid var(--border-subtle);padding-top:8px;">' +
+                '<select class="field-select" style="width:auto;padding:5px 9px;font-size:12px;" onchange="state.stylistScenario=this.value;renderView();">' +
+                  '<option value="跟随当前"' + (state.stylistScenario === '跟随当前' ? ' selected' : '') + '>情景：跟随当前（' + esc(curSc) + '）</option>' +
+                  '<option value="全部"' + (state.stylistScenario === '全部' ? ' selected' : '') + '>情景：全部情景</option>' +
+                  getScenarioNames().map(function (sc) {
+                    return '<option value="' + esc(sc) + '"' + (state.stylistScenario === sc ? ' selected' : '') + '>情景：' + esc(sc) + '</option>';
+                  }).join('') +
+                '</select>' +
+                '<select class="field-select" style="width:auto;padding:5px 9px;font-size:12px;" onchange="state.stylistCat=this.value;renderView();">' +
+                  stylistCats.map(function (cat) {
+                    return '<option value="' + esc(cat) + '"' + (state.stylistCat === cat ? ' selected' : '') + '>分类：' + esc(cat) + '</option>';
+                  }).join('') +
+                '</select>' +
+                '<span style="font-size:11px;color:var(--text-muted);">点击下方衣物勾选/取消（共 ' + pickerClothes.length + ' 件）</span>' +
+              '</div>' +
+              '<div style="display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;">' +
+                (pickerClothes.length === 0
+                  ? '<div style="font-size:12px;color:var(--text-muted);padding:4px 0;">该筛选下暂无衣物</div>'
+                  : pickerClothes.map(function (c) {
+                      var thumb = safeImgSrc(c.image);
+                      var picked = state.draftOutfitClothIds.indexOf(c.id) >= 0;
+                      return '<button type="button" class="' + (picked ? 'btn-dark' : 'btn-light') + '" style="flex-shrink:0;display:inline-flex;align-items:center;gap:6px;padding:6px 10px;font-size:12px;" onclick="toggleDraftOutfitCloth(' + c.id + ')">' +
+                        (thumb ? '<img src="' + thumb + '" alt="" style="width:22px;height:22px;object-fit:contain;border-radius:5px;background:var(--glass-sub);" />' : '') +
+                        '<span>' + (picked ? '✓ ' : '+ ') + esc(c.name) + (c.scenario ? (' [' + esc(c.scenario) + ']') : '') + '</span>' +
+                      '</button>';
+                    }).join('')) +
+              '</div>' +
+            '</div>' +
+
+            '<div style="font-weight:700;font-size:14px;padding:2px 4px;">已保存的搭配方案（' + normOutfits.length + '）</div>' +
+            '<div class="grid-cards">' +
+              (normOutfits.length === 0
+                ? '<div class="card" style="font-size:12px;color:var(--text-muted);">暂无已保存搭配，点选上方衣物后点击「保存搭配」。</div>'
+                : normOutfits.map(function (o) {
+                    var oClothes = o.clothIds.map(function (cid) {
+                      return store.clothes.find(function (c) { return c.id === cid; });
+                    }).filter(Boolean);
+                    var oPrice = formatMoney(oClothes.reduce(function (a, b) { return a + (Number(b.price) || 0); }, 0) || o.totalPrice);
+                    var missingList = curSc === '全部'
+                      ? []
+                      : oClothes.filter(function (c) { return (c.scenario || '') !== curSc; });
+                    return '<div class="card" style="display:flex;flex-direction:column;gap:9px;">' +
+                      '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">' +
+                        '<strong style="font-size:14px;">' + esc(o.title) + '</strong>' +
+                        '<div style="display:flex;gap:5px;align-items:center;">' +
+                          '<span class="tag-pill tag-muted">' + esc(o.occasion || '日常') + '</span>' +
+                          '<strong style="font-size:13px;">¥' + oPrice + '</strong>' +
+                        '</div>' +
+                      '</div>' +
+                      renderMiniTilesHtml(oClothes) +
+                      (missingList.length > 0
+                        ? '<div class="tag-pill tag-warn" style="white-space:normal;line-height:1.4;">跨情景提醒：' +
+                            missingList.map(function (mc) { return esc(mc.name) + '在「' + esc(mc.scenario || '未标') + '」'; }).join('、') +
+                          '</div>'
+                        : '') +
+                      '<div style="font-size:11px;color:var(--text-muted);">穿过 ' + (o.wearCount || 0) + ' 次' + (o.lastWornAt ? (' · 最近 ' + esc(o.lastWornAt)) : '') + '</div>' +
+                      '<div style="display:flex;gap:6px;border-top:1px solid var(--border-subtle);padding-top:8px;">' +
+                        '<button type="button" class="btn-dark" style="flex:1;padding:6px;font-size:12px;" onclick="wearOutfitToday(' + o.id + ')">今日穿这套</button>' +
+                        '<button type="button" class="btn-light" onclick="loadOutfitToDraft(' + o.id + ')">编辑</button>' +
+                        '<button type="button" class="btn-light" style="color:var(--danger);" onclick="delOutfit(' + o.id + ')">删除</button>' +
+                      '</div>' +
+                    '</div>';
+                  }).join('')) +
+            '</div>';
+        }
       } else if (state.tab === 'more') {
         mainEl.innerHTML =
           renderSyncSettingsCardHtml() +
@@ -2945,8 +3401,11 @@
       if (!cur) return;
       var next = Math.max(0, (Number(cur.quantity) || 0) + d);
       cur.quantity = next;
+      var thresh = Math.max(0, Number(cur.lowThreshold) || 0);
       if (next === 0) {
         cur.status = '用完';
+      } else if (thresh > 0) {
+        cur.status = next <= thresh ? '偏低' : '充足';
       } else if (cur.status === '用完') {
         cur.status = '充足';
       }
@@ -2996,117 +3455,403 @@
       showToast('已删除搭配');
     }
 
-    function putOnBoard(id) {
-      var c = store.clothes.find(function (x) { return x.id === id; });
-      if (!c) return;
-      state.pieces.push({
-        clothId: c.id,
-        name: c.name,
-        price: formatMoney(c.price),
-        image: '',
-        x: 24 + (state.pieces.length % 4) * 24,
-        y: 24 + (state.pieces.length % 4) * 20,
-        scale: 1
+    function toggleBatchSelect(kind, id) {
+      var arr = kind === 'items' ? state.invSelectedIds : state.clothSelectedIds;
+      var idx = arr.indexOf(id);
+      if (idx >= 0) arr.splice(idx, 1);
+      else arr.push(id);
+      renderView();
+    }
+    function selectAllBatch(kind, ids) {
+      if (kind === 'items') state.invSelectedIds = ids.slice();
+      else state.clothSelectedIds = ids.slice();
+      renderView();
+    }
+    function clearBatchSel(kind) {
+      if (kind === 'items') state.invSelectedIds = [];
+      else state.clothSelectedIds = [];
+      renderView();
+    }
+    function batchDeleteSelected(kind) {
+      var arr = kind === 'items' ? state.invSelectedIds : state.clothSelectedIds;
+      if (!arr.length) return showToast('请先勾选要删除的条目', 'err');
+      if (!confirm('确定批量删除已选中的 ' + arr.length + ' 项吗？此操作不可撤销。')) return;
+      if (kind === 'items') {
+        store.items = store.items.filter(function (x) { return arr.indexOf(x.id) < 0; });
+        state.invSelectedIds = [];
+      } else {
+        store.clothes = store.clothes.filter(function (x) { return arr.indexOf(x.id) < 0; });
+        state.clothSelectedIds = [];
+      }
+      saveAll();
+      renderView();
+      showToast('已完成批量删除', 'ok');
+    }
+    function openBatchMoveModal(kind) {
+      var arr = kind === 'items' ? state.invSelectedIds : state.clothSelectedIds;
+      if (!arr.length) return showToast('请先勾选要迁移的条目', 'err');
+      var scNames = getScenarioNames();
+      var initSc = state.activeScenario !== '全部' ? state.activeScenario : (scNames[0] || '');
+
+      var r = document.getElementById('modal-root');
+      r.style.display = 'block';
+      r.innerHTML =
+        '<div class="modal-backdrop" onclick="if(event.target===this)closeModal()">' +
+          '<div class="modal-box" role="dialog" aria-modal="true">' +
+            '<div class="modal-header">' +
+              '<strong>批量迁移 ' + arr.length + (kind === 'items' ? ' 项物品' : ' 件衣物') + '</strong>' +
+              '<button type="button" aria-label="关闭" onclick="closeModal()" style="border:none;background:none;font-size:18px;cursor:pointer;color:var(--text-secondary);">×</button>' +
+            '</div>' +
+            '<div class="modal-scroll" style="display:flex;flex-direction:column;gap:12px;">' +
+              '<div style="font-size:12px;">目标大情景' +
+                '<div style="display:flex;gap:6px;margin-top:4px;">' +
+                  '<select id="bm-scenario" class="field-select" onchange="resetModalCascadeForScenario(true)" style="flex:1;">' +
+                    '<option value="">未标情景</option>' +
+                    scNames.map(function (sc) {
+                      return '<option value="' + esc(sc) + '"' + (initSc === sc ? ' selected' : '') + '>' + esc(sc) + '</option>';
+                    }).join('') +
+                  '</select>' +
+                  '<button type="button" class="btn-light" style="flex-shrink:0;" onclick="quickCreateScenarioFromModal(\'bm-scenario\')">+ 新情景</button>' +
+                '</div>' +
+              '</div>' +
+              '<div style="font-size:12px;">目标具体位置（可选，不填则仅修改大情景并清空原位置）' +
+                '<div id="modal-cascade-wrap" class="cascade-wrap" style="width:100%;margin-top:4px;"></div>' +
+              '</div>' +
+              '<label style="font-size:12px;">目标路径（可选，支持空格/符号自动识别）<input id="bm-loc" class="field-input" placeholder="可留空" style="margin-top:4px;" /></label>' +
+              '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px;">' +
+                '<button type="button" class="btn-light" onclick="closeModal()">取消</button>' +
+                '<button type="button" id="bm-save" class="btn-dark">确认批量迁移</button>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+
+      bindModalCascadePicker({
+        getScenario: function () {
+          var sel = document.getElementById('bm-scenario');
+          return sel ? sel.value : '';
+        },
+        getInputEl: function () { return document.getElementById('bm-loc'); },
+        initPath: ''
       });
-      state.selectedIdx = state.pieces.length - 1;
+
+      document.getElementById('bm-save').onclick = function () {
+        var targetSc = (document.getElementById('bm-scenario').value || '').trim();
+        var targetLoc = normalizeAndEnsureLocationPath(targetSc, (document.getElementById('bm-loc').value || '').trim());
+        var listRef = kind === 'items' ? store.items : store.clothes;
+        listRef.forEach(function (obj) {
+          if (arr.indexOf(obj.id) >= 0) {
+            obj.scenario = targetSc;
+            obj.locationPath = targetLoc;
+          }
+        });
+        if (kind === 'items') { state.invSelectedIds = []; state.invBatchMode = false; }
+        else { state.clothSelectedIds = []; state.clothBatchMode = false; }
+        saveAll();
+        closeModal();
+        renderView();
+        showToast('已批量迁移 ' + arr.length + ' 项至「' + (targetSc || '未标情景') + '」', 'ok');
+      };
+    }
+
+    // ===== 打包迁移功能 =====
+    function openCreatePackingModal() {
+      var scNames = getScenarioNames();
+      var fromDefault = state.activeScenario !== '全部' ? state.activeScenario : (scNames[0] || '');
+      var toDefault = scNames.find(function (s) { return s !== fromDefault; }) || scNames[0] || '';
+      var r = document.getElementById('modal-root');
+      r.style.display = 'block';
+      r.innerHTML =
+        '<div class="modal-backdrop" onclick="if(event.target===this)closeModal()">' +
+          '<div class="modal-box" role="dialog" aria-modal="true">' +
+            '<div class="modal-header">' +
+              '<strong>新建打包迁移清单</strong>' +
+              '<button type="button" aria-label="关闭" onclick="closeModal()" style="border:none;background:none;font-size:18px;cursor:pointer;color:var(--text-secondary);">×</button>' +
+            '</div>' +
+            '<div class="modal-scroll" style="display:flex;flex-direction:column;gap:10px;">' +
+              '<label style="font-size:12px;">清单名称 *<input id="pk-title" class="field-input" value="' + esc((fromDefault && toDefault && fromDefault !== toDefault) ? (fromDefault + ' → ' + toDefault + ' 打包') : '出行打包清单') + '" style="margin-top:4px;" /></label>' +
+              '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">' +
+                '<label style="font-size:12px;">从哪里带走（来源情景）<select id="pk-from" class="field-select" style="margin-top:4px;">' +
+                  '<option value="">全部情景</option>' +
+                  scNames.map(function (sc) { return '<option value="' + esc(sc) + '"' + (sc === fromDefault ? ' selected' : '') + '>' + esc(sc) + '</option>'; }).join('') +
+                '</select></label>' +
+                '<label style="font-size:12px;">带去哪里（目标情景）<select id="pk-to" class="field-select" style="margin-top:4px;">' +
+                  scNames.map(function (sc) { return '<option value="' + esc(sc) + '"' + (sc === toDefault ? ' selected' : '') + '>' + esc(sc) + '</option>'; }).join('') +
+                '</select></label>' +
+              '</div>' +
+              '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px;">' +
+                '<button type="button" class="btn-light" onclick="closeModal()">取消</button>' +
+                '<button type="button" id="pk-create-btn" class="btn-dark">创建并挑选物品/衣物</button>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+
+      document.getElementById('pk-create-btn').onclick = function () {
+        var title = (document.getElementById('pk-title').value || '').trim() || '出行打包清单';
+        var fromSc = document.getElementById('pk-from').value;
+        var toSc = document.getElementById('pk-to').value;
+        if (!toSc) return showToast('请选择目标情景', 'err');
+        if (!Array.isArray(store.packingLists)) store.packingLists = [];
+        var newPack = { id: Date.now(), title: title, fromScenario: fromSc, toScenario: toSc, entries: [], migratedAt: '' };
+        store.packingLists.unshift(newPack);
+        saveAll();
+        closeModal();
+        renderView();
+        openEditPackingItemsModal(newPack.id);
+      };
+    }
+
+    function openEditPackingItemsModal(packId) {
+      var pk = (store.packingLists || []).find(function (x) { return x.id === packId; });
+      if (!pk) return;
+      var existingMap = {};
+      (pk.entries || []).forEach(function (e) { existingMap[e.kind + ':' + e.refId] = e.packed; });
+
+      var candClothes = store.clothes.filter(function (c) {
+        return !pk.fromScenario || (c.scenario || '') === pk.fromScenario || existingMap['cloth:' + c.id] !== undefined;
+      });
+      var candItems = store.items.filter(function (i) {
+        return !pk.fromScenario || (i.scenario || '') === pk.fromScenario || existingMap['item:' + i.id] !== undefined;
+      });
+
+      var r = document.getElementById('modal-root');
+      r.style.display = 'block';
+      r.innerHTML =
+        '<div class="modal-backdrop" onclick="if(event.target===this)closeModal()">' +
+          '<div class="modal-box" role="dialog" aria-modal="true">' +
+            '<div class="modal-header">' +
+              '<strong>挑选要打包的衣物与物品 · ' + esc(pk.title) + '</strong>' +
+              '<button type="button" aria-label="关闭" onclick="closeModal()" style="border:none;background:none;font-size:18px;cursor:pointer;color:var(--text-secondary);">×</button>' +
+            '</div>' +
+            '<div class="modal-scroll" style="display:flex;flex-direction:column;gap:12px;">' +
+              '<div style="font-size:12px;font-weight:700;">衣物（' + candClothes.length + ' 件可选）</div>' +
+              (candClothes.length === 0
+                ? '<div style="font-size:12px;color:var(--text-muted);">来源情景下暂无衣物</div>'
+                : '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:6px;">' +
+                    candClothes.map(function (c) {
+                      var checked = existingMap['cloth:' + c.id] !== undefined;
+                      return '<label style="display:flex;align-items:center;gap:6px;padding:7px 9px;border-radius:11px;background:var(--glass-sub);border:1px solid var(--border-subtle);font-size:12px;cursor:pointer;">' +
+                        '<input type="checkbox" class="pk-pick-cb" data-kind="cloth" data-id="' + c.id + '" data-name="' + esc(c.name) + '" ' + (checked ? 'checked' : '') + ' />' +
+                        '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(c.name) + '</span>' +
+                      '</label>';
+                    }).join('') +
+                  '</div>') +
+              '<div style="font-size:12px;font-weight:700;margin-top:4px;">居家物品（' + candItems.length + ' 项可选）</div>' +
+              (candItems.length === 0
+                ? '<div style="font-size:12px;color:var(--text-muted);">来源情景下暂无物品</div>'
+                : '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:6px;">' +
+                    candItems.map(function (it) {
+                      var checked = existingMap['item:' + it.id] !== undefined;
+                      return '<label style="display:flex;align-items:center;gap:6px;padding:7px 9px;border-radius:11px;background:var(--glass-sub);border:1px solid var(--border-subtle);font-size:12px;cursor:pointer;">' +
+                        '<input type="checkbox" class="pk-pick-cb" data-kind="item" data-id="' + it.id + '" data-name="' + esc(it.name) + '" ' + (checked ? 'checked' : '') + ' />' +
+                        '<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(it.name) + '</span>' +
+                      '</label>';
+                    }).join('') +
+                  '</div>') +
+              '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px;">' +
+                '<button type="button" class="btn-light" onclick="closeModal()">取消</button>' +
+                '<button type="button" id="pk-save-items" class="btn-dark">保存清单</button>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+
+      document.getElementById('pk-save-items').onclick = function () {
+        var cbs = document.querySelectorAll('.pk-pick-cb');
+        var nextEntries = [];
+        for (var i = 0; i < cbs.length; i++) {
+          if (cbs[i].checked) {
+            var kind = cbs[i].getAttribute('data-kind');
+            var refId = Number(cbs[i].getAttribute('data-id'));
+            var nm = cbs[i].getAttribute('data-name') || '';
+            nextEntries.push({ kind: kind, refId: refId, name: nm, packed: Boolean(existingMap[kind + ':' + refId]) });
+          }
+        }
+        pk.entries = nextEntries;
+        saveAll();
+        closeModal();
+        renderView();
+        showToast('清单已更新（共 ' + nextEntries.length + ' 项）', 'ok');
+      };
+    }
+
+    function togglePackingEntry(packId, entryIdx) {
+      var pk = (store.packingLists || []).find(function (x) { return x.id === packId; });
+      if (!pk || !pk.entries || !pk.entries[entryIdx]) return;
+      pk.entries[entryIdx].packed = !pk.entries[entryIdx].packed;
+      saveAll();
+      renderView();
+    }
+
+    function executePackingMigration(packId) {
+      var pk = (store.packingLists || []).find(function (x) { return x.id === packId; });
+      if (!pk || !pk.toScenario) return showToast('请先设置目标情景', 'err');
+      var entries = Array.isArray(pk.entries) ? pk.entries : [];
+      if (!entries.length) return showToast('清单里还没有任何物品或衣物', 'err');
+      var packedOnly = entries.filter(function (e) { return e.packed; });
+      var targets = packedOnly.length > 0 ? packedOnly : entries;
+      var msg = packedOnly.length > 0
+        ? ('确定将已打勾装箱的 ' + targets.length + ' 项批量迁移到「' + pk.toScenario + '」吗？（原情景的具体房间路径将清空）')
+        : ('你尚未勾选装箱项，确定将清单里的全部 ' + targets.length + ' 项直接迁移到「' + pk.toScenario + '」吗？');
+      if (!confirm(msg)) return;
+
+      var moved = 0;
+      targets.forEach(function (ent) {
+        if (ent.kind === 'cloth') {
+          var c = store.clothes.find(function (x) { return x.id === ent.refId; });
+          if (c) { c.scenario = pk.toScenario; c.locationPath = ''; moved++; }
+        } else {
+          var it = store.items.find(function (x) { return x.id === ent.refId; });
+          if (it) { it.scenario = pk.toScenario; it.locationPath = ''; moved++; }
+        }
+        ent.packed = true;
+      });
+      pk.migratedAt = formatNowTime();
+      saveAll();
+      renderView();
+      showToast('已将 ' + moved + ' 项一键迁移到「' + pk.toScenario + '」', 'ok');
+    }
+
+    function delPackingList(packId) {
+      var pk = (store.packingLists || []).find(function (x) { return x.id === packId; });
+      if (!pk) return;
+      if (!confirm('确定删除打包清单「' + pk.title + '」吗？（不会删除里面的物品和衣物）')) return;
+      store.packingLists = (store.packingLists || []).filter(function (x) { return x.id !== packId; });
+      saveAll();
+      renderView();
+      showToast('已删除打包清单');
+    }
+
+    // ===== 实用型今日穿搭功能 =====
+    function addClothToOutfitDraft(id) {
+      if (state.draftOutfitClothIds.indexOf(id) < 0) {
+        state.draftOutfitClothIds.push(id);
+      }
+      state.plannerSubTab = 'outfits';
       goTab('stylist');
+      showToast('已加入穿搭方案', 'ok');
     }
 
-    var dragCtx = null;
-    function startDrag(e, idx) {
-      e.stopPropagation();
-      state.selectedIdx = idx;
-      var board = document.getElementById('outfit-board');
-      var el = e.currentTarget;
-      var allPieces = document.querySelectorAll('#outfit-board .piece-item');
-      for (var i = 0; i < allPieces.length; i++) {
-        allPieces[i].classList.toggle('active', Number(allPieces[i].getAttribute('data-pidx')) === idx);
-      }
-      var p = state.pieces[idx];
-      var maxX = board ? Math.max(0, board.clientWidth - Math.min(el.offsetWidth || 60, board.clientWidth)) : 500;
-      var maxY = board ? Math.max(0, board.clientHeight - Math.min(el.offsetHeight || 60, board.clientHeight)) : 300;
-      dragCtx = { idx: idx, sx: e.clientX, sy: e.clientY, ox: p.x, oy: p.y, maxX: maxX, maxY: maxY, el: el };
-      if (el && el.setPointerCapture && e.pointerId != null) {
-        try { el.setPointerCapture(e.pointerId); } catch (err) {}
-      }
+    function toggleDraftOutfitCloth(id) {
+      var idx = state.draftOutfitClothIds.indexOf(id);
+      if (idx >= 0) state.draftOutfitClothIds.splice(idx, 1);
+      else state.draftOutfitClothIds.push(id);
+      renderView();
     }
-    window.addEventListener('pointermove', function (e) {
-      if (!dragCtx) return;
-      var p = state.pieces[dragCtx.idx];
-      if (!p) return;
-      p.x = Math.min(dragCtx.maxX, Math.max(0, Math.round(dragCtx.ox + (e.clientX - dragCtx.sx))));
-      p.y = Math.min(dragCtx.maxY, Math.max(0, Math.round(dragCtx.oy + (e.clientY - dragCtx.sy))));
-      var el = dragCtx.el || document.querySelector('.piece-item[data-pidx="' + dragCtx.idx + '"]');
-      if (el) { el.style.left = p.x + 'px'; el.style.top = p.y + 'px'; }
-    });
-    window.addEventListener('pointerup', function () { dragCtx = null; });
-    window.addEventListener('pointercancel', function () { dragCtx = null; });
 
-    function zoomPiece(d) {
-      if (state.selectedIdx === null || !state.pieces[state.selectedIdx]) return;
-      var p = state.pieces[state.selectedIdx];
-      p.scale = Math.min(2, Math.max(0.5, Number(((p.scale || 1) + d).toFixed(2))));
+    function clearDraftOutfit() {
+      state.draftOutfitClothIds = [];
       renderView();
     }
-    function movePieceLayer(delta) {
-      if (state.selectedIdx === null) return;
-      var idx = state.selectedIdx;
-      var nextIdx = idx + delta;
-      if (nextIdx < 0 || nextIdx >= state.pieces.length) return;
-      var tmp = state.pieces[idx];
-      state.pieces[idx] = state.pieces[nextIdx];
-      state.pieces[nextIdx] = tmp;
-      state.selectedIdx = nextIdx;
-      renderView();
-    }
-    function delPiece() {
-      if (state.selectedIdx === null) return;
-      state.pieces.splice(state.selectedIdx, 1);
-      state.selectedIdx = null;
-      renderView();
-    }
-    function clearBoard() {
-      if (!state.pieces.length) return;
-      if (!confirm('确定清空当前画板上的所有单品吗？')) return;
-      state.pieces = [];
-      state.selectedIdx = null;
-      renderView();
-    }
-    function saveOutfit() {
-      if (!state.pieces.length) return showToast('请先添加衣服到画板', 'err');
-      var title = prompt('搭配名称：', '今日搭配');
+
+    function saveDraftOutfit() {
+      if (!state.draftOutfitClothIds.length) return showToast('请先点击下方衣物组成一套搭配', 'err');
+      var title = prompt('搭配名称：', state.draftOutfitOccasion + '穿搭');
       if (title === null) return;
-      title = title.trim() || '今日搭配';
-      var compactPieces = state.pieces.map(function (p) {
-        var disp = resolvePieceDisplay(p);
-        var hasClothRef = p.clothId != null && store.clothes.some(function (c) { return c.id === p.clothId; });
-        return {
-          clothId: hasClothRef ? p.clothId : undefined,
-          name: disp.name,
-          price: formatMoney(disp.price),
-          image: hasClothRef ? '' : (p.image || ''),
-          x: p.x,
-          y: p.y,
-          scale: p.scale || 1
-        };
+      title = title.trim() || (state.draftOutfitOccasion + '穿搭');
+      var selectedClothes = state.draftOutfitClothIds.map(function (cid) {
+        return store.clothes.find(function (c) { return c.id === cid; });
+      }).filter(Boolean);
+      var totalPrice = formatMoney(selectedClothes.reduce(function (a, b) { return a + (Number(b.price) || 0); }, 0));
+      store.outfits.unshift({
+        id: Date.now(),
+        title: title,
+        occasion: state.draftOutfitOccasion || '日常',
+        clothIds: selectedClothes.map(function (c) { return c.id; }),
+        totalPrice: totalPrice,
+        wearCount: 0,
+        lastWornAt: ''
       });
-      var totalPrice = formatMoney(compactPieces.reduce(function (a, b) { return a + (Number(b.price) || 0); }, 0));
-      store.outfits.push({ id: Date.now(), title: title, piecesJson: JSON.stringify(compactPieces), totalPrice: totalPrice });
+      state.draftOutfitClothIds = [];
       saveAll();
       renderView();
       showToast('搭配「' + title + '」已保存', 'ok');
     }
-    function loadOutfit(id) {
-      var o = store.outfits.find(function (x) { return x.id === id; });
+
+    function loadOutfitToDraft(id) {
+      var raw = store.outfits.find(function (x) { return x.id === id; });
+      var o = normalizeOutfitRecord(raw);
       if (!o) return;
-      try {
-        state.pieces = JSON.parse(o.piecesJson || '[]');
-      } catch (e) {
-        state.pieces = [];
-      }
-      state.selectedIdx = null;
+      state.draftOutfitClothIds = o.clothIds.slice();
+      state.draftOutfitOccasion = o.occasion || '日常';
+      state.plannerSubTab = 'outfits';
       renderView();
-      showToast('已载入「' + o.title + '」');
+      showToast('已载入「' + o.title + '」到快速组套区');
+    }
+
+    function wearClothIdsToday(ids) {
+      if (!Array.isArray(ids) || !ids.length) return;
+      var cnt = 0;
+      ids.forEach(function (cid) {
+        var c = store.clothes.find(function (x) { return x.id === cid; });
+        if (c) {
+          c.wearCount = Math.max(0, Number(c.wearCount) || 0) + 1;
+          cnt++;
+        }
+      });
+      saveAll();
+      renderView();
+      showToast('已为整套 ' + cnt + ' 件衣物记录今日穿着（穿次 +1）', 'ok');
+    }
+
+    function wearOutfitToday(outfitId) {
+      var idx = store.outfits.findIndex(function (x) { return x.id === outfitId; });
+      if (idx < 0) return;
+      var norm = normalizeOutfitRecord(store.outfits[idx]);
+      if (!norm || !norm.clothIds.length) return showToast('这套搭配里暂无有效衣物', 'err');
+      norm.wearCount = (Number(norm.wearCount) || 0) + 1;
+      norm.lastWornAt = formatNowTime().slice(0, 10);
+      store.outfits[idx] = norm;
+      wearClothIdsToday(norm.clothIds);
+    }
+
+    function rollRandomOutfit() {
+      var curSc = state.activeScenario;
+      var targetSeason = state.randomOutfitSeason || '全部';
+      var pool = store.clothes.filter(function (c) {
+        if (curSc !== '全部' && (c.scenario || '') !== curSc) return false;
+        if (!clothMatchesSeasonFilter(c, targetSeason)) return false;
+        return true;
+      });
+      if (!pool.length) {
+        state.randomOutfitIds = [];
+        renderView();
+        return showToast('当前情景与季节下暂无可推荐的衣物', 'err');
+      }
+      function pickOne(arr) {
+        if (!arr.length) return null;
+        return arr[Math.floor(Math.random() * arr.length)];
+      }
+      var picked = [];
+      var suits = pool.filter(function (c) { return c.mainCat === '套装'; });
+      var tops = pool.filter(function (c) { return c.mainCat === '上装'; });
+      var bottoms = pool.filter(function (c) { return c.mainCat === '下装'; });
+      var coats = pool.filter(function (c) { return c.mainCat === '外套'; });
+      var shoes = pool.filter(function (c) { return c.mainCat === '鞋子'; });
+
+      var useSuit = suits.length > 0 && (tops.length === 0 || bottoms.length === 0 || Math.random() < 0.28);
+      if (useSuit) {
+        picked.push(pickOne(suits));
+      } else {
+        var t = pickOne(tops); if (t) picked.push(t);
+        var b = pickOne(bottoms); if (b) picked.push(b);
+      }
+      if (coats.length && (targetSeason === '冬' || targetSeason === '秋' || targetSeason === '春' || Math.random() < 0.5)) {
+        picked.push(pickOne(coats));
+      }
+      if (shoes.length) picked.push(pickOne(shoes));
+      if (!picked.length) picked.push(pickOne(pool));
+
+      state.randomOutfitIds = picked.filter(Boolean).map(function (c) { return c.id; });
+      state.plannerSubTab = 'outfits';
+      renderView();
+    }
+
+    function saveRandomOutfit() {
+      if (!state.randomOutfitIds.length) return;
+      state.draftOutfitClothIds = state.randomOutfitIds.slice();
+      saveDraftOutfit();
     }
 
     function addMainCat() {
@@ -3620,6 +4365,10 @@
                   }).join('') +
                 '</select></label>' +
               '</div>' +
+              '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">' +
+                '<label style="font-size:12px;">偏低提醒线（选填，余量≤此数自动变偏低）<input id="f-ithresh" class="field-input" type="number" min="0" value="' + (ex && Number(ex.lowThreshold) > 0 ? ex.lowThreshold : '') + '" placeholder="例如：2" style="margin-top:4px;" /></label>' +
+                '<label style="font-size:12px;">保质期 / 到期日（选填，临期14天提醒）<input id="f-iexpiry" class="field-input" type="date" value="' + esc(ex && ex.expiryDate || '') + '" style="margin-top:4px;" /></label>' +
+              '</div>' +
               '<div style="font-size:12px;">照片' +
                 '<input id="f-ifile" type="file" accept="image/*" style="display:block;margin-top:4px;" />' +
                 '<div id="f-ipreview"></div>' +
@@ -3759,14 +4508,22 @@
         var recScenario = (document.getElementById('f-iscenario').value || '').trim();
         var recLocPath = normalizeAndEnsureLocationPath(recScenario, (document.getElementById('f-iloc').value || '').trim());
 
+        var recQty = Math.max(0, Number(document.getElementById('f-iqty').value) || 0);
+        var recThresh = Math.max(0, Math.round(Number(document.getElementById('f-ithresh').value) || 0));
+        var recStatus = document.getElementById('f-istatus').value;
+        if (recQty === 0) recStatus = '用完';
+        else if (recThresh > 0 && recQty <= recThresh && recStatus === '充足') recStatus = '偏低';
+
         var rec = {
           id: ex ? ex.id : Date.now(),
           name: name,
           scenario: recScenario,
           locationPath: recLocPath,
-          quantity: Math.max(0, Number(document.getElementById('f-iqty').value) || 0),
+          quantity: recQty,
           unit: (document.getElementById('f-iunit').value || '件').trim(),
-          status: document.getElementById('f-istatus').value,
+          status: recStatus,
+          lowThreshold: recThresh,
+          expiryDate: (document.getElementById('f-iexpiry').value || '').trim(),
           image: img,
           nameHistory: nextHistory
         };
@@ -4139,6 +4896,7 @@
         items: store.items,
         clothes: store.clothes,
         outfits: store.outfits,
+        packingLists: store.packingLists || [],
         categories: state.categories,
         scenarios: state.scenarios,
         locations: state.scenarios['家中'] || (firstScKey ? state.scenarios[firstScKey] : {}),
@@ -4183,7 +4941,12 @@
           if (Array.isArray(parsed.items)) {
             store.items = parsed.items.map(function (it) {
               var sc = (it && it.scenario !== undefined) ? String(it.scenario || '').trim() : defaultSc;
-              return Object.assign({}, it, { scenario: sc, nameHistory: normalizeNameHistory(it) });
+              return Object.assign({}, it, {
+                scenario: sc,
+                expiryDate: String((it && it.expiryDate) || '').trim(),
+                lowThreshold: Math.max(0, Number(it && it.lowThreshold) || 0),
+                nameHistory: normalizeNameHistory(it)
+              });
             });
           }
           if (Array.isArray(parsed.clothes)) {
@@ -4201,6 +4964,7 @@
             });
           }
           if (Array.isArray(parsed.outfits)) store.outfits = parsed.outfits;
+          if (Array.isArray(parsed.packingLists)) store.packingLists = parsed.packingLists;
           if (parsed.categories && typeof parsed.categories === 'object') {
             state.categories = parsed.categories;
           }
