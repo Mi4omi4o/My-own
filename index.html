@@ -1291,14 +1291,25 @@
         if (!isFinite(qty) || qty <= 0) return;
         if (!isFinite(total) || total < 0) total = 0;
         var unitPrice = total > 0 ? (total / qty) : (Number(r.unitPrice) || 0);
+        var allocs = Array.isArray(r.allocations) ? r.allocations.filter(function (a) {
+          return a && typeof a === 'object' && Number(a.qty) > 0;
+        }).map(function (a) {
+          return {
+            scenario: String(a.scenario || '').trim(),
+            locationPath: String(a.locationPath || '').trim(),
+            qty: Number(Number(a.qty).toFixed(3))
+          };
+        }) : [];
         list.push({
           id: String(r.id || ('p_' + Date.now() + '_' + idx)),
+          batchId: String(r.batchId || '').trim(),
           date: String(r.date || '').trim() || getTodayDateStr(),
           totalPrice: Number(total.toFixed(2)),
           qty: Number(qty.toFixed(3)),
           unit: String(r.unit || fallbackUnit || '件').trim(),
           unitPrice: unitPrice > 0 ? Number(unitPrice.toFixed(4)) : 0,
           note: String(r.note || '').trim(),
+          allocations: allocs,
           createdAt: Number(r.createdAt) || idx
         });
       });
@@ -1309,11 +1320,44 @@
       return list;
     }
 
+    function getSameNameItems(item) {
+      if (!item) return [];
+      var key = String(item.name || '').trim().toLowerCase();
+      if (!key || typeof store === 'undefined' || !store || !Array.isArray(store.items)) {
+        return [item];
+      }
+      var matched = store.items.filter(function (x) {
+        return String((x && x.name) || '').trim().toLowerCase() === key;
+      });
+      if (matched.length === 0) return [item];
+      return matched;
+    }
+
     function getItemPriceStats(item) {
-      var hist = normalizePurchaseHistory(item);
+      var group = getSameNameItems(item);
+      var seen = {};
+      var hist = [];
+      group.forEach(function (gIt) {
+        normalizePurchaseHistory(gIt).forEach(function (row) {
+          var dedupKey = row.batchId ? ('b:' + row.batchId) : ('i:' + row.id);
+          if (seen[dedupKey]) return;
+          seen[dedupKey] = true;
+          hist.push(row);
+        });
+      });
+      hist.sort(function (a, b) {
+        if (a.date !== b.date) return a.date > b.date ? -1 : 1;
+        return (b.createdAt || 0) - (a.createdAt || 0);
+      });
       var priced = hist.filter(function (x) { return x.unitPrice > 0; });
       var latest = hist.length > 0 ? hist[0] : null;
       var basePrice = Math.max(0, Number(item && item.price) || 0);
+      if (basePrice <= 0) {
+        group.forEach(function (gIt) {
+          var p = Number(gIt && gIt.price) || 0;
+          if (p > 0 && basePrice <= 0) basePrice = p;
+        });
+      }
       var latestUnitPrice = (latest && latest.unitPrice > 0) ? latest.unitPrice : basePrice;
       var minUnitPrice = 0;
       var maxUnitPrice = 0;
@@ -1342,6 +1386,7 @@
       return {
         history: hist,
         count: hist.length,
+        sameNameCount: group.length,
         latest: latest,
         latestUnitPrice: latestUnitPrice,
         minUnitPrice: minUnitPrice,
@@ -3299,11 +3344,32 @@
       if (!it) return;
       it.purchaseHistory = normalizePurchaseHistory(it);
 
+      var splitEnabled = false;
+      var extraRows = []; // [{ uid, scenario, locationPath, qty }]
+
+      function collectScenarioPaths(scName) {
+        var tree = (state.scenarios && state.scenarios[scName]) || {};
+        var out = [];
+        function walk(node, prefix) {
+          if (!node || typeof node !== 'object') return;
+          Object.keys(node).forEach(function (k) {
+            var p = prefix ? (prefix + ' > ' + k) : k;
+            out.push(p);
+            walk(node[k], p);
+          });
+        }
+        walk(tree, '');
+        return out;
+      }
+
       function draw() {
         var stats = getItemPriceStats(it);
+        var siblings = getSameNameItems(it);
+        var orderedTargets = [it].concat(siblings.filter(function (x) { return x.id !== it.id; }));
         var unit = esc(it.unit || '件');
         var hist = stats.history;
         var pricedCount = hist.filter(function (x) { return x.unitPrice > 0; }).length;
+        var scNames = getScenarioNames();
 
         var summaryHtml =
           '<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;">' +
@@ -3321,8 +3387,8 @@
             '</div>' +
           '</div>' +
           (stats.count > 0
-            ? '<div style="font-size:12px;color:var(--text-muted);">累计记录 <strong>' + stats.count + '</strong> 次 · 共购入 <strong>' + stats.totalQty + '</strong> ' + unit + ' · 累计花费 <strong>¥' + stats.totalSpent + '</strong></div>'
-            : '<div style="font-size:12px;color:var(--text-muted);">暂无补货比价记录，在下方记入本次「花了多少钱、买了多少」即可自动算出单价并对比历史价。</div>');
+            ? '<div style="font-size:12px;color:var(--text-muted);">累计记录 <strong>' + stats.count + '</strong> 次 · 共购入 <strong>' + stats.totalQty + '</strong> ' + unit + ' · 累计花费 <strong>¥' + stats.totalSpent + '</strong>' + (orderedTargets.length > 1 ? (' · <span style="color:var(--accent-text);">已与同名 ' + orderedTargets.length + ' 个位置共享比价</span>') : '') + '</div>'
+            : '<div style="font-size:12px;color:var(--text-muted);">暂无补货比价记录，在下方记入本次「花了多少钱、买了多少」即可自动算出单价并对比历史价。' + (orderedTargets.length > 1 ? ('（同名 ' + orderedTargets.length + ' 个位置将自动共享比价）') : '') + '</div>');
 
         var listHtml = hist.length === 0
           ? '<div style="font-size:12px;color:var(--text-muted);padding:12px;text-align:center;">还没有历史比价记录</div>'
@@ -3342,6 +3408,15 @@
                 else if (pct >= 1) badges += '<span class="tag-pill tag-warn">↑ 比上次贵' + Math.abs(pct) + '%</span>';
                 else badges += '<span class="tag-pill tag-muted">与上次持平</span>';
               }
+              var allocLine = '';
+              if (Array.isArray(row.allocations) && row.allocations.length > 0) {
+                allocLine = '<div style="font-size:11px;color:var(--accent-text);">分装：' + row.allocations.map(function (a) {
+                  var loc = a.locationPath || a.scenario || '未标位置';
+                  if (a.scenario && a.locationPath) loc = a.scenario + '·' + a.locationPath;
+                  return esc(loc) + ' +' + a.qty;
+                }).join(' / ') + '</div>';
+              }
+              var delKey = row.batchId ? ('b:' + row.batchId) : ('i:' + row.id);
               return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;border-radius:12px;background:var(--glass-sub);border:1px solid var(--border-subtle);">' +
                 '<div style="min-width:0;flex:1;display:flex;flex-direction:column;gap:3px;">' +
                   '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">' +
@@ -3349,11 +3424,19 @@
                     badges +
                   '</div>' +
                   '<div style="font-size:12px;color:var(--text-secondary);">花 <strong>¥' + row.totalPrice + '</strong> 买 <strong>' + row.qty + '</strong> ' + rowUnit + (row.note ? (' · ' + esc(row.note)) : '') + '</div>' +
+                  allocLine +
                   '<div style="font-size:11px;color:var(--text-muted);">' + esc(row.date) + '</div>' +
                 '</div>' +
-                '<button type="button" class="btn-xs" style="color:var(--danger);flex-shrink:0;" onclick="delPurchaseRow(\'' + encArg(row.id) + '\')">删除</button>' +
+                '<button type="button" class="btn-xs" style="color:var(--danger);flex-shrink:0;" onclick="delPurchaseRow(\'' + encArg(delKey) + '\')">删除</button>' +
               '</div>';
             }).join('');
+
+        var allLocSuggestions = [];
+        scNames.forEach(function (sc) {
+          collectScenarioPaths(sc).forEach(function (p) {
+            if (allLocSuggestions.indexOf(p) < 0) allLocSuggestions.push(p);
+          });
+        });
 
         var r = document.getElementById('modal-root');
         r.style.display = 'block';
@@ -3369,8 +3452,8 @@
                 '<div style="padding:12px;border-radius:16px;background:var(--glass-sub);border:1px solid var(--border-subtle);display:flex;flex-direction:column;gap:8px;">' +
                   '<div style="font-size:13px;font-weight:700;">记录本次补货 / 购入</div>' +
                   '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">' +
-                    '<label style="font-size:12px;">花了多少钱（总价 ¥）*<input id="rp-total" class="field-input" type="number" step="0.01" min="0" placeholder="例如：29.9" style="margin-top:4px;" /></label>' +
-                    '<label style="font-size:12px;">买了多少（' + unit + '）*<input id="rp-qty" class="field-input" type="number" step="any" min="0.001" placeholder="例如：12" style="margin-top:4px;" /></label>' +
+                    '<label style="font-size:12px;">整单花了多少钱（总价 ¥）*<input id="rp-total" class="field-input" type="number" step="0.01" min="0" placeholder="例如：29.9" style="margin-top:4px;" /></label>' +
+                    '<label style="font-size:12px;">一共买了多少（' + unit + '）*<input id="rp-qty" class="field-input" type="number" step="any" min="0.001" placeholder="例如：16" style="margin-top:4px;" /></label>' +
                   '</div>' +
                   '<div id="rp-preview" style="font-size:12px;color:var(--text-muted);min-height:18px;">输入总价与数量后自动换算单价并比价</div>' +
                   '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">' +
@@ -3379,8 +3462,16 @@
                   '</div>' +
                   '<label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;margin-top:2px;">' +
                     '<input id="rp-add-qty" type="checkbox" checked style="width:16px;height:16px;cursor:pointer;" />' +
-                    '<span>同时将本次数量累加到库存余量（当前：<strong>' + (Number(it.quantity) || 0) + '</strong> ' + unit + '）</span>' +
+                    '<span>同时将本次数量累加到库存余量（当前位置余量：<strong>' + (Number(it.quantity) || 0) + '</strong> ' + unit + '）</span>' +
                   '</label>' +
+                  '<label id="rp-split-label" style="display:inline-flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;">' +
+                    '<input id="rp-split-toggle" type="checkbox" ' + (splitEnabled ? 'checked' : '') + ' style="width:16px;height:16px;cursor:pointer;" />' +
+                    '<span><strong>分配到多个房间 / 位置</strong>' + (orderedTargets.length > 1 ? (' <span class="tag-pill tag-ok" style="margin-left:4px;">已有 ' + orderedTargets.length + ' 个同名位置</span>') : ' <span style="color:var(--text-muted);">（如 16 包分放多房间）</span>') + '</span>' +
+                  '</label>' +
+                  '<div id="rp-split-box" style="display:' + (splitEnabled ? 'flex' : 'none') + ';flex-direction:column;gap:8px;padding:10px;border-radius:12px;background:var(--glass-card);border:1px solid var(--border-subtle);"></div>' +
+                  '<datalist id="rp-loc-datalist">' +
+                    allLocSuggestions.map(function (p) { return '<option value="' + esc(p) + '"></option>'; }).join('') +
+                  '</datalist>' +
                   '<div style="display:flex;justify-content:flex-end;margin-top:2px;">' +
                     '<button type="button" id="rp-submit" class="btn-dark">+ 记录本次补货</button>' +
                   '</div>' +
@@ -3397,10 +3488,173 @@
         var totalEl = document.getElementById('rp-total');
         var qtyEl = document.getElementById('rp-qty');
         var prevEl = document.getElementById('rp-preview');
+        var addQtyEl = document.getElementById('rp-add-qty');
+        var splitToggleEl = document.getElementById('rp-split-toggle');
+        var splitBoxEl = document.getElementById('rp-split-box');
+        var splitLabelEl = document.getElementById('rp-split-label');
+
+        var existingAllocMap = {};
+        orderedTargets.forEach(function (tIt) { existingAllocMap[tIt.id] = ''; });
+
+        function getAllocSum() {
+          var sum = 0;
+          orderedTargets.forEach(function (tIt) {
+            var v = Number(existingAllocMap[tIt.id]);
+            if (isFinite(v) && v > 0) sum += v;
+          });
+          extraRows.forEach(function (er) {
+            var v = Number(er.qty);
+            if (isFinite(v) && v > 0) sum += v;
+          });
+          return Number(sum.toFixed(3));
+        }
+
+        function updateSplitStatusOnly() {
+          var stEl = document.getElementById('rp-split-status');
+          if (!stEl) return;
+          var totalQ = Number(qtyEl && qtyEl.value);
+          var sum = getAllocSum();
+          if (!isFinite(totalQ) || totalQ <= 0) {
+            stEl.innerHTML = '已填分配：<strong>' + sum + '</strong> ' + unit + '（请先填写上方购买总数）';
+            return;
+          }
+          var rem = Number((totalQ - sum).toFixed(3));
+          if (Math.abs(rem) < 0.001) {
+            stEl.innerHTML = '<span style="color:var(--ok);font-weight:700;">已刚好分完 ' + sum + ' / ' + totalQ + ' ' + unit + '</span>';
+          } else if (rem > 0) {
+            stEl.innerHTML = '已分配 <strong>' + sum + ' / ' + totalQ + '</strong> ' + unit + ' · <span style="color:var(--warn);font-weight:600;">还剩 ' + rem + ' ' + unit + ' 未分配</span>';
+          } else {
+            stEl.innerHTML = '已分配 <strong>' + sum + ' / ' + totalQ + '</strong> ' + unit + ' · <span style="color:var(--danger);font-weight:700;">超出 ' + Math.abs(rem) + ' ' + unit + '</span>';
+          }
+        }
+
+        function renderSplitBox() {
+          if (!splitBoxEl) return;
+          splitBoxEl.style.display = (splitEnabled && addQtyEl && addQtyEl.checked) ? 'flex' : 'none';
+          if (!splitEnabled || !(addQtyEl && addQtyEl.checked)) return;
+
+          var rowsHtml = orderedTargets.map(function (tIt) {
+            var locStr = (tIt.scenario ? (tIt.scenario + ' · ') : '') + (tIt.locationPath || '未填写位置');
+            var curBadge = tIt.id === it.id ? ' <span class="tag-pill tag-muted">当前</span>' : '';
+            return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:10px;background:var(--glass-sub);">' +
+              '<div style="flex:1;min-width:0;">' +
+                '<div style="font-size:12px;font-weight:600;word-break:break-all;">' + esc(locStr) + curBadge + '</div>' +
+                '<div style="font-size:11px;color:var(--text-muted);">现有 ' + (Number(tIt.quantity) || 0) + ' ' + unit + '</div>' +
+              '</div>' +
+              '<div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">' +
+                '<span style="font-size:12px;color:var(--text-muted);">+</span>' +
+                '<input type="number" step="any" min="0" class="field-input rp-alloc-exist" data-id="' + tIt.id + '" value="' + esc(existingAllocMap[tIt.id]) + '" placeholder="0" style="width:74px;padding:6px 8px;text-align:right;" />' +
+                '<span style="font-size:11px;color:var(--text-muted);">' + unit + '</span>' +
+              '</div>' +
+            '</div>';
+          }).join('');
+
+          var extraHtml = extraRows.map(function (er, idx) {
+            return '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px;border-radius:10px;background:var(--glass-sub);border:1px dashed var(--border-strong);">' +
+              '<select class="field-select rp-extra-sc" data-idx="' + idx + '" style="width:auto;min-width:86px;padding:6px 8px;font-size:12px;">' +
+                '<option value="">未标情景</option>' +
+                scNames.map(function (sc) {
+                  return '<option value="' + esc(sc) + '"' + (er.scenario === sc ? ' selected' : '') + '>' + esc(sc) + '</option>';
+                }).join('') +
+              '</select>' +
+              '<input type="text" list="rp-loc-datalist" class="field-input rp-extra-loc" data-idx="' + idx + '" value="' + esc(er.locationPath) + '" placeholder="房间/位置，如 卧室 > 书桌" style="flex:1;min-width:120px;padding:6px 8px;font-size:12px;" />' +
+              '<div style="display:flex;align-items:center;gap:4px;">' +
+                '<span style="font-size:12px;color:var(--text-muted);">+</span>' +
+                '<input type="number" step="any" min="0" class="field-input rp-extra-qty" data-idx="' + idx + '" value="' + esc(er.qty) + '" placeholder="数量" style="width:68px;padding:6px 8px;text-align:right;font-size:12px;" />' +
+                '<button type="button" class="btn-xs rp-extra-del" data-idx="' + idx + '" style="color:var(--danger);">×</button>' +
+              '</div>' +
+            '</div>';
+          }).join('');
+
+          splitBoxEl.innerHTML =
+            '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;">' +
+              '<div id="rp-split-status" style="font-size:12px;"></div>' +
+              '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+                '<button type="button" id="rp-btn-rem" class="btn-xs">剩余归当前</button>' +
+                '<button type="button" id="rp-btn-even" class="btn-xs">平均分</button>' +
+                '<button type="button" id="rp-btn-addloc" class="btn-xs" style="color:var(--accent-text);">+ 分到新位置</button>' +
+              '</div>' +
+            '</div>' +
+            '<div style="display:flex;flex-direction:column;gap:6px;">' + rowsHtml + extraHtml + '</div>';
+
+          splitBoxEl.querySelectorAll('.rp-alloc-exist').forEach(function (inp) {
+            inp.addEventListener('input', function () {
+              existingAllocMap[Number(inp.getAttribute('data-id'))] = inp.value;
+              updateSplitStatusOnly();
+            });
+          });
+          splitBoxEl.querySelectorAll('.rp-extra-sc').forEach(function (sel) {
+            sel.addEventListener('change', function () {
+              var i = Number(sel.getAttribute('data-idx'));
+              if (extraRows[i]) extraRows[i].scenario = sel.value;
+            });
+          });
+          splitBoxEl.querySelectorAll('.rp-extra-loc').forEach(function (inp) {
+            inp.addEventListener('input', function () {
+              var i = Number(inp.getAttribute('data-idx'));
+              if (extraRows[i]) extraRows[i].locationPath = inp.value;
+            });
+          });
+          splitBoxEl.querySelectorAll('.rp-extra-qty').forEach(function (inp) {
+            inp.addEventListener('input', function () {
+              var i = Number(inp.getAttribute('data-idx'));
+              if (extraRows[i]) extraRows[i].qty = inp.value;
+              updateSplitStatusOnly();
+            });
+          });
+          splitBoxEl.querySelectorAll('.rp-extra-del').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+              var i = Number(btn.getAttribute('data-idx'));
+              extraRows.splice(i, 1);
+              renderSplitBox();
+            });
+          });
+
+          var btnRem = document.getElementById('rp-btn-rem');
+          if (btnRem) btnRem.onclick = function () {
+            var totalQ = Number(qtyEl && qtyEl.value);
+            if (!isFinite(totalQ) || totalQ <= 0) return showToast('请先填写上方购买总数', 'err');
+            var curVal = Number(existingAllocMap[it.id]) || 0;
+            var otherSum = getAllocSum() - curVal;
+            var rem = Number((totalQ - otherSum).toFixed(3));
+            existingAllocMap[it.id] = rem > 0 ? String(rem) : '0';
+            renderSplitBox();
+          };
+
+          var btnEven = document.getElementById('rp-btn-even');
+          if (btnEven) btnEven.onclick = function () {
+            var totalQ = Number(qtyEl && qtyEl.value);
+            if (!isFinite(totalQ) || totalQ <= 0) return showToast('请先填写上方购买总数', 'err');
+            var n = orderedTargets.length + extraRows.length;
+            if (n <= 0) return;
+            var base = Math.floor(totalQ / n);
+            var rem = Number((totalQ - base * n).toFixed(3));
+            orderedTargets.forEach(function (tIt, idx) {
+              existingAllocMap[tIt.id] = String(idx === 0 ? Number((base + rem).toFixed(3)) : base);
+            });
+            extraRows.forEach(function (er) { er.qty = String(base); });
+            renderSplitBox();
+          };
+
+          var btnAddLoc = document.getElementById('rp-btn-addloc');
+          if (btnAddLoc) btnAddLoc.onclick = function () {
+            extraRows.push({
+              uid: Date.now() + '_' + Math.random(),
+              scenario: it.scenario || (scNames[0] || ''),
+              locationPath: '',
+              qty: ''
+            });
+            renderSplitBox();
+          };
+
+          updateSplitStatusOnly();
+        }
+
         function updatePreview() {
           if (!prevEl || !totalEl || !qtyEl) return;
           var t = Number(totalEl.value);
           var q = Number(qtyEl.value);
+          updateSplitStatusOnly();
           if (!isFinite(t) || t <= 0 || !isFinite(q) || q <= 0) {
             prevEl.innerHTML = '输入总价与数量后自动换算单价并比价';
             return;
@@ -3419,59 +3673,171 @@
           }
           prevEl.innerHTML = '折合单价：<strong style="color:var(--accent-text);">¥' + formatUnitPrice(up) + '/' + unit + '</strong>' + cmpHtml;
         }
+
         if (totalEl) totalEl.addEventListener('input', updatePreview);
         if (qtyEl) qtyEl.addEventListener('input', updatePreview);
+        if (addQtyEl) addQtyEl.addEventListener('change', function () {
+          if (splitLabelEl) splitLabelEl.style.display = addQtyEl.checked ? 'inline-flex' : 'none';
+          renderSplitBox();
+        });
+        if (splitToggleEl) splitToggleEl.addEventListener('change', function () {
+          splitEnabled = !!splitToggleEl.checked;
+          if (splitEnabled && orderedTargets.length === 1 && extraRows.length === 0) {
+            extraRows.push({
+              uid: Date.now() + '_init',
+              scenario: it.scenario || (scNames[0] || ''),
+              locationPath: '',
+              qty: ''
+            });
+          }
+          renderSplitBox();
+        });
+        renderSplitBox();
+
+        function applyStockDelta(targetItem, deltaQty) {
+          var nextQty = Number(((Number(targetItem.quantity) || 0) + deltaQty).toFixed(3));
+          targetItem.quantity = nextQty;
+          var thresh = Math.max(0, Number(targetItem.lowThreshold) || 0);
+          if (nextQty === 0) targetItem.status = '用完';
+          else if (thresh > 0) targetItem.status = nextQty <= thresh ? '偏低' : '充足';
+          else if (targetItem.status === '用完') targetItem.status = '充足';
+        }
 
         var subBtn = document.getElementById('rp-submit');
         if (subBtn) subBtn.onclick = function () {
           var t = Number(totalEl && totalEl.value);
           var q = Number(qtyEl && qtyEl.value);
           if (!isFinite(t) || t <= 0) return showToast('请填写大于 0 的实付总价', 'err');
-          if (!isFinite(q) || q <= 0) return showToast('请填写大于 0 的购入数量', 'err');
+          if (!isFinite(q) || q <= 0) return showToast('请填写大于 0 的购入总数', 'err');
           var dt = (document.getElementById('rp-date').value || '').trim() || getTodayDateStr();
           var nt = (document.getElementById('rp-note').value || '').trim();
-          var addToStock = !!(document.getElementById('rp-add-qty') && document.getElementById('rp-add-qty').checked);
+          var addToStock = !!(addQtyEl && addQtyEl.checked);
           var up = Number((t / q).toFixed(4));
+          var batchId = 'b_' + Date.now() + '_' + Math.floor(Math.random() * 10000);
+          var allocations = [];
 
-          it.purchaseHistory = normalizePurchaseHistory(it);
-          it.purchaseHistory.unshift({
-            id: 'p_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
-            date: dt,
-            totalPrice: Number(t.toFixed(2)),
-            qty: Number(q.toFixed(3)),
-            unit: it.unit || '件',
-            unitPrice: up,
-            note: nt,
-            createdAt: Date.now()
+          if (addToStock && splitEnabled) {
+            var allocSum = getAllocSum();
+            if (allocSum <= 0) return showToast('请至少给一个房间分配大于 0 的数量', 'err');
+            if (allocSum > q + 0.001) return showToast('分配总数(' + allocSum + ')超过本次购买总数(' + q + ')', 'err');
+            if (allocSum < q - 0.001) {
+              var okPartial = confirm('本次共买 ' + q + ' ' + (it.unit || '件') + '，当前仅分配了 ' + allocSum + '，未分配部分不会加入库存。\n确定继续保存吗？');
+              if (!okPartial) return;
+            }
+            for (var ei = 0; ei < extraRows.length; ei++) {
+              var erCheck = extraRows[ei];
+              if (Number(erCheck.qty) > 0 && !(erCheck.locationPath || '').trim()) {
+                return showToast('请为新增的分装位置填写房间/位置名称', 'err');
+              }
+            }
+
+            orderedTargets.forEach(function (tIt) {
+              var aq = Number(existingAllocMap[tIt.id]);
+              if (isFinite(aq) && aq > 0) {
+                applyStockDelta(tIt, aq);
+                allocations.push({
+                  scenario: tIt.scenario || '',
+                  locationPath: tIt.locationPath || '',
+                  qty: Number(aq.toFixed(3))
+                });
+              }
+            });
+
+            extraRows.forEach(function (er, idx) {
+              var aq = Number(er.qty);
+              var rawLoc = (er.locationPath || '').trim();
+              if (!isFinite(aq) || aq <= 0 || !rawLoc) return;
+              var sc = (er.scenario || '').trim();
+              var normLoc = normalizeAndEnsureLocationPath(sc, rawLoc);
+              var newId = Date.now() + 10 + idx;
+              var newItem = {
+                id: newId,
+                name: it.name,
+                scenario: sc,
+                locationPath: normLoc,
+                quantity: Number(aq.toFixed(3)),
+                unit: it.unit || '件',
+                price: Number(up.toFixed(3)),
+                purchaseHistory: [],
+                status: (Number(it.lowThreshold) > 0 && aq <= Number(it.lowThreshold)) ? '偏低' : '充足',
+                lowThreshold: Number(it.lowThreshold) || 0,
+                expiryDate: it.expiryDate || '',
+                image: it.image || '',
+                nameHistory: [{
+                  id: 'h_' + newId + '_split',
+                  name: it.name,
+                  updatedAt: formatNowTime(),
+                  note: '分装补货新建'
+                }]
+              };
+              store.items.unshift(newItem);
+              allocations.push({
+                scenario: sc,
+                locationPath: normLoc,
+                qty: Number(aq.toFixed(3))
+              });
+            });
+          } else if (addToStock) {
+            applyStockDelta(it, q);
+            allocations.push({
+              scenario: it.scenario || '',
+              locationPath: it.locationPath || '',
+              qty: Number(q.toFixed(3))
+            });
+          }
+
+          var allSame = getSameNameItems(it);
+          var nowTs = Date.now();
+          allSame.forEach(function (sIt, idx) {
+            sIt.purchaseHistory = normalizePurchaseHistory(sIt);
+            sIt.purchaseHistory.unshift({
+              id: 'p_' + nowTs + '_' + idx + '_' + Math.floor(Math.random() * 1000),
+              batchId: batchId,
+              date: dt,
+              totalPrice: Number(t.toFixed(2)),
+              qty: Number(q.toFixed(3)),
+              unit: it.unit || '件',
+              unitPrice: up,
+              note: nt,
+              allocations: allocations.slice(),
+              createdAt: nowTs
+            });
+            sIt.purchaseHistory = normalizePurchaseHistory(sIt);
           });
-          it.purchaseHistory = normalizePurchaseHistory(it);
+
           var latestStats = getItemPriceStats(it);
           if (latestStats.latestUnitPrice > 0) {
-            it.price = Number(latestStats.latestUnitPrice.toFixed(3));
+            var syncedP = Number(latestStats.latestUnitPrice.toFixed(3));
+            allSame.forEach(function (sIt) { sIt.price = syncedP; });
           }
 
-          if (addToStock) {
-            var nextQty = Number(((Number(it.quantity) || 0) + q).toFixed(3));
-            it.quantity = nextQty;
-            var thresh = Math.max(0, Number(it.lowThreshold) || 0);
-            if (nextQty === 0) it.status = '用完';
-            else if (thresh > 0) it.status = nextQty <= thresh ? '偏低' : '充足';
-            else if (it.status === '用完') it.status = '充足';
-          }
-
+          extraRows = [];
           saveAll();
-          showToast(addToStock ? ('已记录补货，单价 ¥' + formatUnitPrice(up) + '，库存已更新') : ('已记录比价，单价 ¥' + formatUnitPrice(up)), 'ok');
+          showToast(
+            (addToStock && splitEnabled)
+              ? ('已记录并分装到 ' + allocations.length + ' 个位置，单价 ¥' + formatUnitPrice(up))
+              : (addToStock ? ('已记录补货，单价 ¥' + formatUnitPrice(up) + '，库存已更新') : ('已记录比价，单价 ¥' + formatUnitPrice(up))),
+            'ok'
+          );
           draw();
         };
       }
 
-      window.delPurchaseRow = function (encId) {
-        var pid = decodeURIComponent(encId);
+      window.delPurchaseRow = function (encKey) {
+        var key = decodeURIComponent(encKey);
         if (!confirm('确定删除这条比价记录吗？')) return;
-        it.purchaseHistory = normalizePurchaseHistory(it).filter(function (x) { return x.id !== pid; });
+        var allSame = getSameNameItems(it);
+        allSame.forEach(function (sIt) {
+          sIt.purchaseHistory = normalizePurchaseHistory(sIt).filter(function (x) {
+            if (key.indexOf('b:') === 0) return x.batchId !== key.slice(2);
+            if (key.indexOf('i:') === 0) return x.id !== key.slice(2);
+            return x.id !== key;
+          });
+        });
         var latestStats = getItemPriceStats(it);
-        if (latestStats.latest && latestStats.latest.unitPrice > 0) {
-          it.price = Number(latestStats.latest.unitPrice.toFixed(3));
+        var nextP = (latestStats.latest && latestStats.latest.unitPrice > 0) ? Number(latestStats.latest.unitPrice.toFixed(3)) : 0;
+        if (nextP > 0) {
+          allSame.forEach(function (sIt) { sIt.price = nextP; });
         }
         saveAll();
         showToast('已删除比价记录');
