@@ -1276,8 +1276,32 @@
     function formatUnitPrice(n) {
       var num = Number(n);
       if (!isFinite(num) || num <= 0) return '0';
+      if (num < 0.01) return String(Number(num.toFixed(4)));
       if (num < 0.1) return String(Number(num.toFixed(3)));
       return String(Number(num.toFixed(2)));
+    }
+
+    var SPEC_UNIT_OPTIONS = ['kg', 'g', '斤', 'L', 'ml', '抽', '张', '片', '颗', '米'];
+
+    function getSpecUnitInfo(u) {
+      var key = String(u || '').trim();
+      var lower = key.toLowerCase();
+      if (lower === 'kg' || key === '千克' || key === '公斤') return { family: 'weight', factorToBase: 1, label: 'kg' };
+      if (lower === 'g' || key === '克') return { family: 'weight', factorToBase: 0.001, label: 'g' };
+      if (key === '斤') return { family: 'weight', factorToBase: 0.5, label: '斤' };
+      if (lower === 'l' || key === '升') return { family: 'volume', factorToBase: 1, label: 'L' };
+      if (lower === 'ml' || key === '毫升') return { family: 'volume', factorToBase: 0.001, label: 'ml' };
+      if (!key) return { family: 'none', factorToBase: 1, label: '' };
+      return { family: 'exact:' + key, factorToBase: 1, label: key };
+    }
+
+    function convertSpecAmount(amount, fromUnit, toUnit) {
+      var a = Number(amount);
+      if (!isFinite(a) || a <= 0) return 0;
+      var fInfo = getSpecUnitInfo(fromUnit);
+      var tInfo = getSpecUnitInfo(toUnit);
+      if (fInfo.family === 'none' || tInfo.family === 'none' || fInfo.family !== tInfo.family) return 0;
+      return (a * fInfo.factorToBase) / tInfo.factorToBase;
     }
 
     function normalizePurchaseHistory(item) {
@@ -1291,6 +1315,9 @@
         if (!isFinite(qty) || qty <= 0) return;
         if (!isFinite(total) || total < 0) total = 0;
         var unitPrice = total > 0 ? (total / qty) : (Number(r.unitPrice) || 0);
+        var specSize = Number(r.specSize);
+        if (!isFinite(specSize) || specSize <= 0) specSize = 0;
+        var specUnit = specSize > 0 ? String(r.specUnit || '').trim() : '';
         var allocs = Array.isArray(r.allocations) ? r.allocations.filter(function (a) {
           return a && typeof a === 'object' && Number(a.qty) > 0;
         }).map(function (a) {
@@ -1308,6 +1335,8 @@
           qty: Number(qty.toFixed(3)),
           unit: String(r.unit || fallbackUnit || '件').trim(),
           unitPrice: unitPrice > 0 ? Number(unitPrice.toFixed(4)) : 0,
+          specSize: specSize > 0 ? Number(specSize.toFixed(3)) : 0,
+          specUnit: specUnit,
           note: String(r.note || '').trim(),
           allocations: allocs,
           createdAt: Number(r.createdAt) || idx
@@ -1342,15 +1371,63 @@
           var dedupKey = row.batchId ? ('b:' + row.batchId) : ('i:' + row.id);
           if (seen[dedupKey]) return;
           seen[dedupKey] = true;
-          hist.push(row);
+          hist.push(Object.assign({}, row));
         });
       });
       hist.sort(function (a, b) {
         if (a.date !== b.date) return a.date > b.date ? -1 : 1;
         return (b.createdAt || 0) - (a.createdAt || 0);
       });
-      var priced = hist.filter(function (x) { return x.unitPrice > 0; });
+
+      var itemUnit = String((item && item.unit) || '件').trim();
+      var specRows = hist.filter(function (x) { return x.specSize > 0 && x.specUnit; });
+      var useSpecCompare = specRows.length > 0;
+      var compareUnit = itemUnit;
+      var lastSpecUnit = '';
+      if (useSpecCompare) {
+        lastSpecUnit = specRows[0].specUnit;
+        var primaryFamily = getSpecUnitInfo(lastSpecUnit).family;
+        if (primaryFamily === 'weight') {
+          var hasKgOrJin = specRows.some(function (r) {
+            var info = getSpecUnitInfo(r.specUnit);
+            return info.family === 'weight' && info.label !== 'g';
+          });
+          compareUnit = hasKgOrJin ? 'kg' : 'g';
+        } else if (primaryFamily === 'volume') {
+          var hasL = specRows.some(function (r) {
+            var info = getSpecUnitInfo(r.specUnit);
+            return info.family === 'volume' && info.label === 'L';
+          });
+          compareUnit = hasL ? 'L' : 'ml';
+        } else {
+          compareUnit = getSpecUnitInfo(lastSpecUnit).label || lastSpecUnit;
+        }
+      }
+
+      hist.forEach(function (row) {
+        if (useSpecCompare) {
+          if (row.specSize > 0 && row.specUnit) {
+            var totalSpec = convertSpecAmount(row.qty * row.specSize, row.specUnit, compareUnit);
+            if (totalSpec > 0 && row.totalPrice > 0) {
+              row.compareTotalSpec = Number(totalSpec.toFixed(3));
+              row.compareUnitPrice = Number((row.totalPrice / totalSpec).toFixed(4));
+              row.compareUnit = compareUnit;
+              return;
+            }
+          }
+          row.compareTotalSpec = 0;
+          row.compareUnitPrice = 0;
+          row.compareUnit = compareUnit;
+        } else {
+          row.compareTotalSpec = row.qty;
+          row.compareUnitPrice = row.unitPrice;
+          row.compareUnit = row.unit || itemUnit;
+        }
+      });
+
+      var comparable = hist.filter(function (x) { return x.compareUnitPrice > 0; });
       var latest = hist.length > 0 ? hist[0] : null;
+      var latestCompRow = comparable.length > 0 ? comparable[0] : null;
       var basePrice = Math.max(0, Number(item && item.price) || 0);
       if (basePrice <= 0) {
         group.forEach(function (gIt) {
@@ -1359,22 +1436,29 @@
         });
       }
       var latestUnitPrice = (latest && latest.unitPrice > 0) ? latest.unitPrice : basePrice;
+      var latestComparePrice = latestCompRow ? latestCompRow.compareUnitPrice : (useSpecCompare ? 0 : basePrice);
       var minUnitPrice = 0;
       var maxUnitPrice = 0;
       var sumTotal = 0;
       var sumQty = 0;
-      priced.forEach(function (x) {
-        if (minUnitPrice === 0 || x.unitPrice < minUnitPrice) minUnitPrice = x.unitPrice;
-        if (x.unitPrice > maxUnitPrice) maxUnitPrice = x.unitPrice;
-        sumTotal += x.totalPrice;
+      var sumCompareTotal = 0;
+      var sumCompareQty = 0;
+      hist.forEach(function (x) {
+        if (x.totalPrice > 0) sumTotal += x.totalPrice;
         sumQty += x.qty;
       });
-      var avgUnitPrice = sumQty > 0 ? (sumTotal / sumQty) : latestUnitPrice;
+      comparable.forEach(function (x) {
+        if (minUnitPrice === 0 || x.compareUnitPrice < minUnitPrice) minUnitPrice = x.compareUnitPrice;
+        if (x.compareUnitPrice > maxUnitPrice) maxUnitPrice = x.compareUnitPrice;
+        sumCompareTotal += x.totalPrice;
+        sumCompareQty += x.compareTotalSpec;
+      });
+      var avgUnitPrice = sumCompareQty > 0 ? (sumCompareTotal / sumCompareQty) : latestComparePrice;
       var trend = 'none';
       var diffPct = 0;
-      if (priced.length >= 2) {
-        var curP = priced[0].unitPrice;
-        var prevP = priced[1].unitPrice;
+      if (comparable.length >= 2) {
+        var curP = comparable[0].compareUnitPrice;
+        var prevP = comparable[1].compareUnitPrice;
         if (prevP > 0) {
           diffPct = Math.round(((curP - prevP) / prevP) * 100);
           if (diffPct <= -1) trend = 'down';
@@ -1382,18 +1466,24 @@
           else trend = 'same';
         }
       }
-      var isLowest = priced.length >= 2 && latest && latest.unitPrice > 0 && latest.unitPrice <= minUnitPrice + 0.0001;
+      var isLowest = comparable.length >= 2 && latestCompRow && latestCompRow.compareUnitPrice <= minUnitPrice + 0.0001;
       return {
         history: hist,
         count: hist.length,
+        comparableCount: comparable.length,
         sameNameCount: group.length,
+        useSpecCompare: useSpecCompare,
+        compareUnit: compareUnit,
+        lastSpecUnit: lastSpecUnit,
         latest: latest,
         latestUnitPrice: latestUnitPrice,
+        latestComparePrice: latestComparePrice,
         minUnitPrice: minUnitPrice,
         maxUnitPrice: maxUnitPrice,
         avgUnitPrice: avgUnitPrice,
         totalSpent: Number(sumTotal.toFixed(2)),
         totalQty: Number(sumQty.toFixed(3)),
+        totalCompareQty: Number(sumCompareQty.toFixed(3)),
         trend: trend,
         diffPct: diffPct,
         isLowest: isLowest
@@ -2781,11 +2871,17 @@
             return (da === null ? 999999 : da) - (db === null ? 999999 : db);
           });
         } else if (state.invSort === 'price_desc') {
-          list.sort(function (a, b) { return (getItemPriceStats(b).latestUnitPrice || 0) - (getItemPriceStats(a).latestUnitPrice || 0); });
+          list.sort(function (a, b) {
+            var sa = getItemPriceStats(a);
+            var sb = getItemPriceStats(b);
+            return (sb.latestComparePrice || sb.latestUnitPrice || 0) - (sa.latestComparePrice || sa.latestUnitPrice || 0);
+          });
         } else if (state.invSort === 'price_asc') {
           list.sort(function (a, b) {
-            var pa = getItemPriceStats(a).latestUnitPrice || 0;
-            var pb = getItemPriceStats(b).latestUnitPrice || 0;
+            var sa = getItemPriceStats(a);
+            var sb = getItemPriceStats(b);
+            var pa = sa.latestComparePrice || sa.latestUnitPrice || 0;
+            var pb = sb.latestComparePrice || sb.latestUnitPrice || 0;
             return (pa > 0 ? pa : 9999999) - (pb > 0 ? pb : 9999999);
           });
         } else if (state.invSort === 'newest') {
@@ -2846,9 +2942,11 @@
                     : '';
                   var pStats = getItemPriceStats(it);
                   var unitLabel = esc(it.unit || '件');
+                  var dispPrice = pStats.latestComparePrice > 0 ? pStats.latestComparePrice : pStats.latestUnitPrice;
+                  var dispUnit = pStats.latestComparePrice > 0 ? esc(pStats.compareUnit || it.unit || '件') : unitLabel;
                   var priceBadges = '';
-                  if (pStats.latestUnitPrice > 0) {
-                    priceBadges += '<span class="tag-pill tag-muted">¥' + formatUnitPrice(pStats.latestUnitPrice) + '/' + unitLabel + '</span>';
+                  if (dispPrice > 0) {
+                    priceBadges += '<span class="tag-pill tag-muted">¥' + formatUnitPrice(dispPrice) + '/' + dispUnit + '</span>';
                     if (pStats.isLowest) {
                       priceBadges += '<span class="tag-pill tag-ok">本次史低</span>';
                     } else if (pStats.trend === 'down') {
@@ -2856,8 +2954,8 @@
                     } else if (pStats.trend === 'up') {
                       priceBadges += '<span class="tag-pill tag-warn">↑ 贵了' + Math.abs(pStats.diffPct) + '%</span>';
                     }
-                    if (pStats.count >= 2 && pStats.minUnitPrice > 0 && !pStats.isLowest) {
-                      priceBadges += '<span class="tag-pill tag-muted">史低 ¥' + formatUnitPrice(pStats.minUnitPrice) + '</span>';
+                    if (pStats.comparableCount >= 2 && pStats.minUnitPrice > 0 && !pStats.isLowest) {
+                      priceBadges += '<span class="tag-pill tag-muted">史低 ¥' + formatUnitPrice(pStats.minUnitPrice) + '/' + dispUnit + '</span>';
                     }
                   }
                   var badgeRow = (priceBadges || expiryBadge)
@@ -3367,46 +3465,60 @@
         var siblings = getSameNameItems(it);
         var orderedTargets = [it].concat(siblings.filter(function (x) { return x.id !== it.id; }));
         var unit = esc(it.unit || '件');
+        var cmpUnit = esc(stats.compareUnit || it.unit || '件');
         var hist = stats.history;
-        var pricedCount = hist.filter(function (x) { return x.unitPrice > 0; }).length;
+        var pricedCount = stats.comparableCount;
         var scNames = getScenarioNames();
 
         var summaryHtml =
           '<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;">' +
             '<div style="padding:10px;border-radius:14px;background:var(--glass-sub);border:1px solid var(--border-subtle);">' +
-              '<div style="font-size:11px;color:var(--text-muted);">最近单价</div>' +
-              '<div style="font-size:15px;font-weight:700;margin-top:2px;">' + (stats.latestUnitPrice > 0 ? ('¥' + formatUnitPrice(stats.latestUnitPrice) + '<span style="font-size:11px;font-weight:500;color:var(--text-muted);">/' + unit + '</span>') : '-') + '</div>' +
+              '<div style="font-size:11px;color:var(--text-muted);">最近单价' + (stats.useSpecCompare ? '（按规格）' : '') + '</div>' +
+              '<div style="font-size:15px;font-weight:700;margin-top:2px;">' + ((stats.latestComparePrice || stats.latestUnitPrice) > 0 ? ('¥' + formatUnitPrice(stats.latestComparePrice || stats.latestUnitPrice) + '<span style="font-size:11px;font-weight:500;color:var(--text-muted);">/' + cmpUnit + '</span>') : '-') + '</div>' +
             '</div>' +
             '<div style="padding:10px;border-radius:14px;background:var(--glass-sub);border:1px solid var(--border-subtle);">' +
               '<div style="font-size:11px;color:var(--text-muted);">历史最低（史低）</div>' +
-              '<div style="font-size:15px;font-weight:700;color:var(--ok);margin-top:2px;">' + (stats.minUnitPrice > 0 ? ('¥' + formatUnitPrice(stats.minUnitPrice) + '<span style="font-size:11px;font-weight:500;color:var(--text-muted);">/' + unit + '</span>') : '-') + '</div>' +
+              '<div style="font-size:15px;font-weight:700;color:var(--ok);margin-top:2px;">' + (stats.minUnitPrice > 0 ? ('¥' + formatUnitPrice(stats.minUnitPrice) + '<span style="font-size:11px;font-weight:500;color:var(--text-muted);">/' + cmpUnit + '</span>') : '-') + '</div>' +
             '</div>' +
             '<div style="padding:10px;border-radius:14px;background:var(--glass-sub);border:1px solid var(--border-subtle);">' +
               '<div style="font-size:11px;color:var(--text-muted);">加权均价</div>' +
-              '<div style="font-size:15px;font-weight:700;margin-top:2px;">' + (stats.avgUnitPrice > 0 ? ('¥' + formatUnitPrice(stats.avgUnitPrice) + '<span style="font-size:11px;font-weight:500;color:var(--text-muted);">/' + unit + '</span>') : '-') + '</div>' +
+              '<div style="font-size:15px;font-weight:700;margin-top:2px;">' + (stats.avgUnitPrice > 0 ? ('¥' + formatUnitPrice(stats.avgUnitPrice) + '<span style="font-size:11px;font-weight:500;color:var(--text-muted);">/' + cmpUnit + '</span>') : '-') + '</div>' +
             '</div>' +
           '</div>' +
           (stats.count > 0
-            ? '<div style="font-size:12px;color:var(--text-muted);">累计记录 <strong>' + stats.count + '</strong> 次 · 共购入 <strong>' + stats.totalQty + '</strong> ' + unit + ' · 累计花费 <strong>¥' + stats.totalSpent + '</strong>' + (orderedTargets.length > 1 ? (' · <span style="color:var(--accent-text);">已与同名 ' + orderedTargets.length + ' 个位置共享比价</span>') : '') + '</div>'
-            : '<div style="font-size:12px;color:var(--text-muted);">暂无补货比价记录，在下方记入本次「花了多少钱、买了多少」即可自动算出单价并对比历史价。' + (orderedTargets.length > 1 ? ('（同名 ' + orderedTargets.length + ' 个位置将自动共享比价）') : '') + '</div>');
+            ? '<div style="font-size:12px;color:var(--text-muted);">累计记录 <strong>' + stats.count + '</strong> 次 · 共购入 <strong>' + stats.totalQty + '</strong> ' + unit + (stats.useSpecCompare && stats.totalCompareQty > 0 ? ('（共 <strong>' + stats.totalCompareQty + '</strong> ' + cmpUnit + '）') : '') + ' · 累计花费 <strong>¥' + stats.totalSpent + '</strong>' + (orderedTargets.length > 1 ? (' · <span style="color:var(--accent-text);">已与同名 ' + orderedTargets.length + ' 个位置共享比价</span>') : '') + '</div>'
+            : '<div style="font-size:12px;color:var(--text-muted);">暂无补货比价记录，在下方记入本次「花了多少钱、买了多少」即可自动算出单价；不同规格（如 1.5kg 与 3kg）填上每' + unit + '规格即可自动按重量/容量比价。' + (orderedTargets.length > 1 ? ('（同名 ' + orderedTargets.length + ' 个位置将自动共享比价）') : '') + '</div>');
 
         var listHtml = hist.length === 0
           ? '<div style="font-size:12px;color:var(--text-muted);padding:12px;text-align:center;">还没有历史比价记录</div>'
           : hist.map(function (row, idx) {
               var rowUnit = esc(row.unit || it.unit || '件');
+              var rowHasComp = row.compareUnitPrice > 0;
+              var rowMainPrice = rowHasComp ? row.compareUnitPrice : row.unitPrice;
+              var rowMainUnit = rowHasComp ? esc(row.compareUnit || cmpUnit) : rowUnit;
               var badges = '';
-              if (pricedCount >= 2 && row.unitPrice > 0 && row.unitPrice <= stats.minUnitPrice + 0.0001) {
+              if (pricedCount >= 2 && rowHasComp && row.compareUnitPrice <= stats.minUnitPrice + 0.0001) {
                 badges += '<span class="tag-pill tag-ok">史低</span>';
               }
-              var prevRow = null;
-              for (var j = idx + 1; j < hist.length; j++) {
-                if (hist[j].unitPrice > 0) { prevRow = hist[j]; break; }
+              if (stats.useSpecCompare && !rowHasComp) {
+                badges += '<span class="tag-pill tag-muted">未填规格</span>';
               }
-              if (prevRow && row.unitPrice > 0) {
-                var pct = Math.round(((row.unitPrice - prevRow.unitPrice) / prevRow.unitPrice) * 100);
+              var prevRow = null;
+              if (rowHasComp) {
+                for (var j = idx + 1; j < hist.length; j++) {
+                  if (hist[j].compareUnitPrice > 0) { prevRow = hist[j]; break; }
+                }
+              }
+              if (prevRow && rowHasComp) {
+                var pct = Math.round(((row.compareUnitPrice - prevRow.compareUnitPrice) / prevRow.compareUnitPrice) * 100);
                 if (pct <= -1) badges += '<span class="tag-pill tag-ok">↓ 比上次便宜' + Math.abs(pct) + '%</span>';
                 else if (pct >= 1) badges += '<span class="tag-pill tag-warn">↑ 比上次贵' + Math.abs(pct) + '%</span>';
                 else badges += '<span class="tag-pill tag-muted">与上次持平</span>';
+              }
+              var specDetail = '';
+              if (row.specSize > 0 && row.specUnit) {
+                var totSpecDisp = Number((row.qty * row.specSize).toFixed(3));
+                specDetail = '（每' + rowUnit + ' ' + row.specSize + esc(row.specUnit) + '，共 ' + totSpecDisp + esc(row.specUnit) + ' · ¥' + formatUnitPrice(row.unitPrice) + '/' + rowUnit + '）';
               }
               var allocLine = '';
               if (Array.isArray(row.allocations) && row.allocations.length > 0) {
@@ -3420,10 +3532,10 @@
               return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;border-radius:12px;background:var(--glass-sub);border:1px solid var(--border-subtle);">' +
                 '<div style="min-width:0;flex:1;display:flex;flex-direction:column;gap:3px;">' +
                   '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">' +
-                    '<strong style="font-size:14px;">¥' + formatUnitPrice(row.unitPrice) + '/' + rowUnit + '</strong>' +
+                    '<strong style="font-size:14px;">¥' + formatUnitPrice(rowMainPrice) + '/' + rowMainUnit + '</strong>' +
                     badges +
                   '</div>' +
-                  '<div style="font-size:12px;color:var(--text-secondary);">花 <strong>¥' + row.totalPrice + '</strong> 买 <strong>' + row.qty + '</strong> ' + rowUnit + (row.note ? (' · ' + esc(row.note)) : '') + '</div>' +
+                  '<div style="font-size:12px;color:var(--text-secondary);">花 <strong>¥' + row.totalPrice + '</strong> 买 <strong>' + row.qty + '</strong> ' + rowUnit + specDetail + (row.note ? (' · ' + esc(row.note)) : '') + '</div>' +
                   allocLine +
                   '<div style="font-size:11px;color:var(--text-muted);">' + esc(row.date) + '</div>' +
                 '</div>' +
@@ -3453,7 +3565,16 @@
                   '<div style="font-size:13px;font-weight:700;">记录本次补货 / 购入</div>' +
                   '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">' +
                     '<label style="font-size:12px;">整单花了多少钱（总价 ¥）*<input id="rp-total" class="field-input" type="number" step="0.01" min="0" placeholder="例如：29.9" style="margin-top:4px;" /></label>' +
-                    '<label style="font-size:12px;">一共买了多少（' + unit + '）*<input id="rp-qty" class="field-input" type="number" step="any" min="0.001" placeholder="例如：16" style="margin-top:4px;" /></label>' +
+                    '<label style="font-size:12px;">一共买了多少（' + unit + '）*<input id="rp-qty" class="field-input" type="number" step="any" min="0.001" placeholder="例如：2" style="margin-top:4px;" /></label>' +
+                  '</div>' +
+                  '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">' +
+                    '<label style="font-size:12px;">每' + unit + '净含量 / 规格（选填，不同规格比价）<input id="rp-spec-size" class="field-input" type="number" step="any" min="0" placeholder="如猫砂填 1.5 或 3" style="margin-top:4px;" /></label>' +
+                    '<label style="font-size:12px;">规格单位（g/kg、ml/L 自动换算）<select id="rp-spec-unit" class="field-select" style="margin-top:4px;">' +
+                      '<option value="">按' + unit + '算（不换算）</option>' +
+                      SPEC_UNIT_OPTIONS.map(function (su) {
+                        return '<option value="' + esc(su) + '"' + (stats.lastSpecUnit === su ? ' selected' : '') + '>' + esc(su) + '</option>';
+                      }).join('') +
+                    '</select></label>' +
                   '</div>' +
                   '<div id="rp-preview" style="font-size:12px;color:var(--text-muted);min-height:18px;">输入总价与数量后自动换算单价并比价</div>' +
                   '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">' +
@@ -3487,6 +3608,8 @@
 
         var totalEl = document.getElementById('rp-total');
         var qtyEl = document.getElementById('rp-qty');
+        var specSizeEl = document.getElementById('rp-spec-size');
+        var specUnitEl = document.getElementById('rp-spec-unit');
         var prevEl = document.getElementById('rp-preview');
         var addQtyEl = document.getElementById('rp-add-qty');
         var splitToggleEl = document.getElementById('rp-split-toggle');
@@ -3654,28 +3777,58 @@
           if (!prevEl || !totalEl || !qtyEl) return;
           var t = Number(totalEl.value);
           var q = Number(qtyEl.value);
+          var spSize = Number(specSizeEl && specSizeEl.value);
+          var spUnit = (specUnitEl && specUnitEl.value || '').trim();
           updateSplitStatusOnly();
           if (!isFinite(t) || t <= 0 || !isFinite(q) || q <= 0) {
             prevEl.innerHTML = '输入总价与数量后自动换算单价并比价';
             return;
           }
-          var up = t / q;
+          var pkgPrice = t / q;
+          var up = pkgPrice;
+          var dispU = unit;
+          var prefixText = '';
+          var canCompare = !stats.useSpecCompare;
+
+          if (isFinite(spSize) && spSize > 0 && spUnit) {
+            var totalSpecRaw = Number((q * spSize).toFixed(3));
+            var targetU = stats.useSpecCompare ? stats.compareUnit : spUnit;
+            var convSpec = convertSpecAmount(totalSpecRaw, spUnit, targetU);
+            if (convSpec > 0) {
+              up = t / convSpec;
+              dispU = esc(targetU);
+              canCompare = true;
+            } else {
+              up = t / totalSpecRaw;
+              dispU = esc(spUnit);
+              canCompare = false;
+            }
+            prefixText = '共 <strong>' + totalSpecRaw + esc(spUnit) + '</strong> · 折合规格单价：<strong style="color:var(--accent-text);">¥' + formatUnitPrice(up) + '/' + dispU + '</strong>（约 ¥' + formatUnitPrice(pkgPrice) + '/' + unit + '）';
+          } else {
+            prefixText = '折合单价：<strong style="color:var(--accent-text);">¥' + formatUnitPrice(up) + '/' + unit + '</strong>';
+            if (stats.useSpecCompare) {
+              prefixText += ' <span style="color:var(--warn);">（提示：建议填写每' + unit + '规格以便按 ' + cmpUnit + ' 比价）</span>';
+            }
+          }
+
           var cmpHtml = '';
-          if (stats.minUnitPrice > 0) {
+          if (canCompare && stats.minUnitPrice > 0) {
             var pctMin = Math.round(((up - stats.minUnitPrice) / stats.minUnitPrice) * 100);
             if (up < stats.minUnitPrice - 0.0001) {
-              cmpHtml = ' · <span style="color:var(--ok);font-weight:700;">刷新史低！（原史低 ¥' + formatUnitPrice(stats.minUnitPrice) + '）</span>';
+              cmpHtml = ' · <span style="color:var(--ok);font-weight:700;">刷新史低！（原史低 ¥' + formatUnitPrice(stats.minUnitPrice) + '/' + cmpUnit + '）</span>';
             } else if (pctMin <= 0) {
               cmpHtml = ' · <span style="color:var(--ok);font-weight:600;">持平史低</span>';
             } else {
-              cmpHtml = ' · <span style="color:var(--warn);font-weight:600;">比史低 ¥' + formatUnitPrice(stats.minUnitPrice) + ' 贵 ' + pctMin + '%</span>';
+              cmpHtml = ' · <span style="color:var(--warn);font-weight:600;">比史低 ¥' + formatUnitPrice(stats.minUnitPrice) + '/' + cmpUnit + ' 贵 ' + pctMin + '%</span>';
             }
           }
-          prevEl.innerHTML = '折合单价：<strong style="color:var(--accent-text);">¥' + formatUnitPrice(up) + '/' + unit + '</strong>' + cmpHtml;
+          prevEl.innerHTML = prefixText + cmpHtml;
         }
 
         if (totalEl) totalEl.addEventListener('input', updatePreview);
         if (qtyEl) qtyEl.addEventListener('input', updatePreview);
+        if (specSizeEl) specSizeEl.addEventListener('input', updatePreview);
+        if (specUnitEl) specUnitEl.addEventListener('change', updatePreview);
         if (addQtyEl) addQtyEl.addEventListener('change', function () {
           if (splitLabelEl) splitLabelEl.style.display = addQtyEl.checked ? 'inline-flex' : 'none';
           renderSplitBox();
@@ -3711,6 +3864,13 @@
           if (!isFinite(q) || q <= 0) return showToast('请填写大于 0 的购入总数', 'err');
           var dt = (document.getElementById('rp-date').value || '').trim() || getTodayDateStr();
           var nt = (document.getElementById('rp-note').value || '').trim();
+          var spSizeRaw = Number(specSizeEl && specSizeEl.value);
+          var spUnitRaw = (specUnitEl && specUnitEl.value || '').trim();
+          var recSpecSize = (isFinite(spSizeRaw) && spSizeRaw > 0 && spUnitRaw) ? Number(spSizeRaw.toFixed(3)) : 0;
+          var recSpecUnit = recSpecSize > 0 ? spUnitRaw : '';
+          if (isFinite(spSizeRaw) && spSizeRaw > 0 && !spUnitRaw) {
+            return showToast('填写了每件规格数值，请同时选择规格单位（如 kg / g / L）', 'err');
+          }
           var addToStock = !!(addQtyEl && addQtyEl.checked);
           var up = Number((t / q).toFixed(4));
           var batchId = 'b_' + Date.now() + '_' + Math.floor(Math.random() * 10000);
@@ -3798,6 +3958,8 @@
               qty: Number(q.toFixed(3)),
               unit: it.unit || '件',
               unitPrice: up,
+              specSize: recSpecSize,
+              specUnit: recSpecUnit,
               note: nt,
               allocations: allocations.slice(),
               createdAt: nowTs
@@ -3813,10 +3975,11 @@
 
           extraRows = [];
           saveAll();
+          var toastDispPrice = latestStats.latestComparePrice > 0 ? ('¥' + formatUnitPrice(latestStats.latestComparePrice) + '/' + latestStats.compareUnit) : ('¥' + formatUnitPrice(up) + '/' + (it.unit || '件'));
           showToast(
             (addToStock && splitEnabled)
-              ? ('已记录并分装到 ' + allocations.length + ' 个位置，单价 ¥' + formatUnitPrice(up))
-              : (addToStock ? ('已记录补货，单价 ¥' + formatUnitPrice(up) + '，库存已更新') : ('已记录比价，单价 ¥' + formatUnitPrice(up))),
+              ? ('已记录并分装到 ' + allocations.length + ' 个位置，单价 ' + toastDispPrice)
+              : (addToStock ? ('已记录补货，单价 ' + toastDispPrice + '，库存已更新') : ('已记录比价，单价 ' + toastDispPrice)),
             'ok'
           );
           draw();
