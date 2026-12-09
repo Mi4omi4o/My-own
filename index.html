@@ -1,4 +1,4 @@
- <!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
@@ -1267,6 +1267,94 @@
       return list;
     }
 
+    function getTodayDateStr() {
+      var d = new Date();
+      var pad = function (n) { return String(n).padStart(2, '0'); };
+      return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+    }
+
+    function formatUnitPrice(n) {
+      var num = Number(n);
+      if (!isFinite(num) || num <= 0) return '0';
+      if (num < 0.1) return String(Number(num.toFixed(3)));
+      return String(Number(num.toFixed(2)));
+    }
+
+    function normalizePurchaseHistory(item) {
+      var fallbackUnit = (item && item.unit) ? String(item.unit).trim() : '件';
+      var raw = item && Array.isArray(item.purchaseHistory) ? item.purchaseHistory : [];
+      var list = [];
+      raw.forEach(function (r, idx) {
+        if (!r || typeof r !== 'object') return;
+        var qty = Number(r.qty);
+        var total = Number(r.totalPrice);
+        if (!isFinite(qty) || qty <= 0) return;
+        if (!isFinite(total) || total < 0) total = 0;
+        var unitPrice = total > 0 ? (total / qty) : (Number(r.unitPrice) || 0);
+        list.push({
+          id: String(r.id || ('p_' + Date.now() + '_' + idx)),
+          date: String(r.date || '').trim() || getTodayDateStr(),
+          totalPrice: Number(total.toFixed(2)),
+          qty: Number(qty.toFixed(3)),
+          unit: String(r.unit || fallbackUnit || '件').trim(),
+          unitPrice: unitPrice > 0 ? Number(unitPrice.toFixed(4)) : 0,
+          note: String(r.note || '').trim(),
+          createdAt: Number(r.createdAt) || idx
+        });
+      });
+      list.sort(function (a, b) {
+        if (a.date !== b.date) return a.date > b.date ? -1 : 1;
+        return (b.createdAt || 0) - (a.createdAt || 0);
+      });
+      return list;
+    }
+
+    function getItemPriceStats(item) {
+      var hist = normalizePurchaseHistory(item);
+      var priced = hist.filter(function (x) { return x.unitPrice > 0; });
+      var latest = hist.length > 0 ? hist[0] : null;
+      var basePrice = Math.max(0, Number(item && item.price) || 0);
+      var latestUnitPrice = (latest && latest.unitPrice > 0) ? latest.unitPrice : basePrice;
+      var minUnitPrice = 0;
+      var maxUnitPrice = 0;
+      var sumTotal = 0;
+      var sumQty = 0;
+      priced.forEach(function (x) {
+        if (minUnitPrice === 0 || x.unitPrice < minUnitPrice) minUnitPrice = x.unitPrice;
+        if (x.unitPrice > maxUnitPrice) maxUnitPrice = x.unitPrice;
+        sumTotal += x.totalPrice;
+        sumQty += x.qty;
+      });
+      var avgUnitPrice = sumQty > 0 ? (sumTotal / sumQty) : latestUnitPrice;
+      var trend = 'none';
+      var diffPct = 0;
+      if (priced.length >= 2) {
+        var curP = priced[0].unitPrice;
+        var prevP = priced[1].unitPrice;
+        if (prevP > 0) {
+          diffPct = Math.round(((curP - prevP) / prevP) * 100);
+          if (diffPct <= -1) trend = 'down';
+          else if (diffPct >= 1) trend = 'up';
+          else trend = 'same';
+        }
+      }
+      var isLowest = priced.length >= 2 && latest && latest.unitPrice > 0 && latest.unitPrice <= minUnitPrice + 0.0001;
+      return {
+        history: hist,
+        count: hist.length,
+        latest: latest,
+        latestUnitPrice: latestUnitPrice,
+        minUnitPrice: minUnitPrice,
+        maxUnitPrice: maxUnitPrice,
+        avgUnitPrice: avgUnitPrice,
+        totalSpent: Number(sumTotal.toFixed(2)),
+        totalQty: Number(sumQty.toFixed(3)),
+        trend: trend,
+        diffPct: diffPct,
+        isLowest: isLowest
+      };
+    }
+
     function normalizeLocationTree(rawLocs) {
       if (!rawLocs || typeof rawLocs !== 'object') {
         return JSON.parse(JSON.stringify(DEFAULT_LOCATIONS_5));
@@ -1363,8 +1451,15 @@
 
       var itemsList = Array.isArray(obj.items) ? obj.items.map(function (it) {
         var sc = (it && it.scenario !== undefined) ? String(it.scenario || '').trim() : defaultSc;
+        var pHist = normalizePurchaseHistory(it);
+        var pVal = Math.max(0, Number(it && it.price) || 0);
+        if (pVal <= 0 && pHist.length > 0 && pHist[0].unitPrice > 0) {
+          pVal = Number(pHist[0].unitPrice.toFixed(3));
+        }
         return Object.assign({}, it, {
           scenario: sc,
+          price: pVal,
+          purchaseHistory: pHist,
           expiryDate: String((it && it.expiryDate) || '').trim(),
           lowThreshold: Math.max(0, Number(it && it.lowThreshold) || 0),
           nameHistory: normalizeNameHistory(it)
@@ -2497,6 +2592,10 @@
           return a + (Number(b.price) || 0) * Math.max(1, Number(b.quantity) || 1);
         }, 0));
         var unwornCnt = scopedClothes.filter(function (c) { return (Number(c.wearCount) || 0) === 0; }).length;
+        var totalItemVal = formatMoney(scopedItems.reduce(function (a, b) {
+          var ps = getItemPriceStats(b);
+          return a + (ps.latestUnitPrice || 0) * Math.max(0, Number(b.quantity) || 0);
+        }, 0));
         var lowItems = scopedItems.filter(function (i) {
           return i.status === '用完' || i.status === '偏低' || Number(i.quantity) <= 0;
         });
@@ -2546,7 +2645,7 @@
           '<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;">' +
             '<div class="card-clickable" tabindex="0" role="button" onclick="goTab(\'inventory\', { statusFilter: \'全部\', resetLoc: true })">' +
               '<div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--text-muted);"><span>' + (curSc === '全部' ? '全部物品' : (esc(curSc) + '物品')) + '</span><span>›</span></div>' +
-              '<div style="font-size:24px;font-weight:700;margin-top:6px;">' + scopedItems.length + ' <span style="font-size:13px;font-weight:500;color:var(--text-muted);">项</span></div>' +
+              '<div style="font-size:24px;font-weight:700;margin-top:6px;">' + scopedItems.length + ' <span style="font-size:13px;font-weight:500;color:var(--text-muted);">项</span>' + (totalItemVal > 0 ? (' <span style="font-size:11px;font-weight:600;color:var(--accent-text);">估价 ¥' + totalItemVal + '</span>') : '') + '</div>' +
             '</div>' +
             '<div class="card-clickable" tabindex="0" role="button" onclick="goTab(\'inventory\', { statusFilter: \'待补货\', resetLoc: true })">' +
               '<div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--text-muted);"><span>待补货提醒</span><span>›</span></div>' +
@@ -2636,6 +2735,14 @@
             var db = getExpiryStatus(b.expiryDate).daysLeft;
             return (da === null ? 999999 : da) - (db === null ? 999999 : db);
           });
+        } else if (state.invSort === 'price_desc') {
+          list.sort(function (a, b) { return (getItemPriceStats(b).latestUnitPrice || 0) - (getItemPriceStats(a).latestUnitPrice || 0); });
+        } else if (state.invSort === 'price_asc') {
+          list.sort(function (a, b) {
+            var pa = getItemPriceStats(a).latestUnitPrice || 0;
+            var pb = getItemPriceStats(b).latestUnitPrice || 0;
+            return (pa > 0 ? pa : 9999999) - (pb > 0 ? pb : 9999999);
+          });
         } else if (state.invSort === 'newest') {
           list.sort(function (a, b) { return (Number(b.id) || 0) - (Number(a.id) || 0); });
         }
@@ -2669,6 +2776,8 @@
                 '<option value="expiry_asc"' + (state.invSort === 'expiry_asc' ? ' selected' : '') + '>排序：临期优先</option>' +
                 '<option value="qty_asc"' + (state.invSort === 'qty_asc' ? ' selected' : '') + '>排序：余量最少</option>' +
                 '<option value="qty_desc"' + (state.invSort === 'qty_desc' ? ' selected' : '') + '>排序：余量最多</option>' +
+                '<option value="price_desc"' + (state.invSort === 'price_desc' ? ' selected' : '') + '>排序：单价高→低</option>' +
+                '<option value="price_asc"' + (state.invSort === 'price_asc' ? ' selected' : '') + '>排序：单价低→高</option>' +
                 '<option value="newest"' + (state.invSort === 'newest' ? ' selected' : '') + '>排序：最新录入</option>' +
               '</select>' +
             '</div>' +
@@ -2690,6 +2799,25 @@
                   var expiryBadge = es.state !== 'none'
                     ? ('<span class="tag-pill ' + (es.state === 'expired' ? 'tag-danger' : (es.state === 'soon' ? 'tag-warn' : 'tag-muted')) + '">' + uiIcon('clock', 11) + esc(es.label) + '</span>')
                     : '';
+                  var pStats = getItemPriceStats(it);
+                  var unitLabel = esc(it.unit || '件');
+                  var priceBadges = '';
+                  if (pStats.latestUnitPrice > 0) {
+                    priceBadges += '<span class="tag-pill tag-muted">¥' + formatUnitPrice(pStats.latestUnitPrice) + '/' + unitLabel + '</span>';
+                    if (pStats.isLowest) {
+                      priceBadges += '<span class="tag-pill tag-ok">本次史低</span>';
+                    } else if (pStats.trend === 'down') {
+                      priceBadges += '<span class="tag-pill tag-ok">↓ 便宜' + Math.abs(pStats.diffPct) + '%</span>';
+                    } else if (pStats.trend === 'up') {
+                      priceBadges += '<span class="tag-pill tag-warn">↑ 贵了' + Math.abs(pStats.diffPct) + '%</span>';
+                    }
+                    if (pStats.count >= 2 && pStats.minUnitPrice > 0 && !pStats.isLowest) {
+                      priceBadges += '<span class="tag-pill tag-muted">史低 ¥' + formatUnitPrice(pStats.minUnitPrice) + '</span>';
+                    }
+                  }
+                  var badgeRow = (priceBadges || expiryBadge)
+                    ? ('<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">' + priceBadges + expiryBadge + '</div>')
+                    : '';
                   var threshText = Number(it.lowThreshold) > 0 ? (' · ≤' + it.lowThreshold + '提醒') : '';
                   var locIcon = it.scenario ? getScenarioIcon(it.scenario, 12) : uiIcon('pin', 12);
                   var locText = it.scenario
@@ -2702,16 +2830,17 @@
                       '<div style="flex:1;min-width:0;">' +
                         '<div style="font-weight:700;font-size:14px;">' + esc(it.name) + '</div>' +
                         '<div style="font-size:12px;color:var(--text-muted);word-break:break-all;display:inline-flex;align-items:center;gap:4px;">' + locIcon + '<span>' + esc(locText) + '</span></div>' +
-                        '<div style="font-size:12px;color:var(--text-muted);">余量：<strong>' + (Number(it.quantity) || 0) + '</strong> ' + esc(it.unit || '件') + ' · ' + esc(it.status || '充足') + esc(threshText) + '</div>' +
+                        '<div style="font-size:12px;color:var(--text-muted);">余量：<strong>' + (Number(it.quantity) || 0) + '</strong> ' + unitLabel + ' · ' + esc(it.status || '充足') + esc(threshText) + '</div>' +
                       '</div>' +
                     '</div>' +
-                    (expiryBadge ? '<div>' + expiryBadge + '</div>' : '') +
+                    badgeRow +
                     '<div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--border-subtle);padding-top:10px;gap:6px;">' +
                       '<div style="display:flex;gap:6px;">' +
                         '<button type="button" class="btn-light" aria-label="减少数量" onclick="changeQty(' + it.id + ', -1)">-</button>' +
                         '<button type="button" class="btn-light" aria-label="增加数量" onclick="changeQty(' + it.id + ', 1)">+</button>' +
                       '</div>' +
                       '<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">' +
+                        '<button type="button" class="btn-light" style="color:var(--accent-text);" onclick="openRestockPriceModal(' + it.id + ')">' + (pStats.count > 0 ? ('比价(' + pStats.count + ')') : '补货/比价') + '</button>' +
                         '<button type="button" class="btn-light" onclick="openNameHistoryModal(' + it.id + ')">历史(' + hist.length + ')</button>' +
                         '<button type="button" class="btn-light" onclick="openItemForm(' + it.id + ')">编辑</button>' +
                         '<button type="button" class="btn-light" style="color:var(--danger);" onclick="delItem(' + it.id + ')">删除</button>' +
@@ -3159,6 +3288,193 @@
         if (it.nameHistory.length <= 1) return alert('至少保留一条名称记录');
         it.nameHistory = it.nameHistory.filter(function (x) { return x.id !== hid; });
         saveAll();
+        draw();
+      };
+
+      draw();
+    }
+
+    function openRestockPriceModal(itemId) {
+      var it = store.items.find(function (x) { return x.id === itemId; });
+      if (!it) return;
+      it.purchaseHistory = normalizePurchaseHistory(it);
+
+      function draw() {
+        var stats = getItemPriceStats(it);
+        var unit = esc(it.unit || '件');
+        var hist = stats.history;
+        var pricedCount = hist.filter(function (x) { return x.unitPrice > 0; }).length;
+
+        var summaryHtml =
+          '<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;">' +
+            '<div style="padding:10px;border-radius:14px;background:var(--glass-sub);border:1px solid var(--border-subtle);">' +
+              '<div style="font-size:11px;color:var(--text-muted);">最近单价</div>' +
+              '<div style="font-size:15px;font-weight:700;margin-top:2px;">' + (stats.latestUnitPrice > 0 ? ('¥' + formatUnitPrice(stats.latestUnitPrice) + '<span style="font-size:11px;font-weight:500;color:var(--text-muted);">/' + unit + '</span>') : '-') + '</div>' +
+            '</div>' +
+            '<div style="padding:10px;border-radius:14px;background:var(--glass-sub);border:1px solid var(--border-subtle);">' +
+              '<div style="font-size:11px;color:var(--text-muted);">历史最低（史低）</div>' +
+              '<div style="font-size:15px;font-weight:700;color:var(--ok);margin-top:2px;">' + (stats.minUnitPrice > 0 ? ('¥' + formatUnitPrice(stats.minUnitPrice) + '<span style="font-size:11px;font-weight:500;color:var(--text-muted);">/' + unit + '</span>') : '-') + '</div>' +
+            '</div>' +
+            '<div style="padding:10px;border-radius:14px;background:var(--glass-sub);border:1px solid var(--border-subtle);">' +
+              '<div style="font-size:11px;color:var(--text-muted);">加权均价</div>' +
+              '<div style="font-size:15px;font-weight:700;margin-top:2px;">' + (stats.avgUnitPrice > 0 ? ('¥' + formatUnitPrice(stats.avgUnitPrice) + '<span style="font-size:11px;font-weight:500;color:var(--text-muted);">/' + unit + '</span>') : '-') + '</div>' +
+            '</div>' +
+          '</div>' +
+          (stats.count > 0
+            ? '<div style="font-size:12px;color:var(--text-muted);">累计记录 <strong>' + stats.count + '</strong> 次 · 共购入 <strong>' + stats.totalQty + '</strong> ' + unit + ' · 累计花费 <strong>¥' + stats.totalSpent + '</strong></div>'
+            : '<div style="font-size:12px;color:var(--text-muted);">暂无补货比价记录，在下方记入本次「花了多少钱、买了多少」即可自动算出单价并对比历史价。</div>');
+
+        var listHtml = hist.length === 0
+          ? '<div style="font-size:12px;color:var(--text-muted);padding:12px;text-align:center;">还没有历史比价记录</div>'
+          : hist.map(function (row, idx) {
+              var rowUnit = esc(row.unit || it.unit || '件');
+              var badges = '';
+              if (pricedCount >= 2 && row.unitPrice > 0 && row.unitPrice <= stats.minUnitPrice + 0.0001) {
+                badges += '<span class="tag-pill tag-ok">史低</span>';
+              }
+              var prevRow = null;
+              for (var j = idx + 1; j < hist.length; j++) {
+                if (hist[j].unitPrice > 0) { prevRow = hist[j]; break; }
+              }
+              if (prevRow && row.unitPrice > 0) {
+                var pct = Math.round(((row.unitPrice - prevRow.unitPrice) / prevRow.unitPrice) * 100);
+                if (pct <= -1) badges += '<span class="tag-pill tag-ok">↓ 比上次便宜' + Math.abs(pct) + '%</span>';
+                else if (pct >= 1) badges += '<span class="tag-pill tag-warn">↑ 比上次贵' + Math.abs(pct) + '%</span>';
+                else badges += '<span class="tag-pill tag-muted">与上次持平</span>';
+              }
+              return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 12px;border-radius:12px;background:var(--glass-sub);border:1px solid var(--border-subtle);">' +
+                '<div style="min-width:0;flex:1;display:flex;flex-direction:column;gap:3px;">' +
+                  '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">' +
+                    '<strong style="font-size:14px;">¥' + formatUnitPrice(row.unitPrice) + '/' + rowUnit + '</strong>' +
+                    badges +
+                  '</div>' +
+                  '<div style="font-size:12px;color:var(--text-secondary);">花 <strong>¥' + row.totalPrice + '</strong> 买 <strong>' + row.qty + '</strong> ' + rowUnit + (row.note ? (' · ' + esc(row.note)) : '') + '</div>' +
+                  '<div style="font-size:11px;color:var(--text-muted);">' + esc(row.date) + '</div>' +
+                '</div>' +
+                '<button type="button" class="btn-xs" style="color:var(--danger);flex-shrink:0;" onclick="delPurchaseRow(\'' + encArg(row.id) + '\')">删除</button>' +
+              '</div>';
+            }).join('');
+
+        var r = document.getElementById('modal-root');
+        r.style.display = 'block';
+        r.innerHTML =
+          '<div class="modal-backdrop" onclick="if(event.target===this){closeModal();renderView();}">' +
+            '<div class="modal-box" role="dialog" aria-modal="true">' +
+              '<div class="modal-header">' +
+                '<strong>补货与历史比价 · ' + esc(it.name) + '</strong>' +
+                '<button type="button" aria-label="关闭" onclick="closeModal();renderView();" style="border:none;background:none;font-size:18px;cursor:pointer;color:var(--text-secondary);">×</button>' +
+              '</div>' +
+              '<div class="modal-scroll" style="display:flex;flex-direction:column;gap:12px;">' +
+                summaryHtml +
+                '<div style="padding:12px;border-radius:16px;background:var(--glass-sub);border:1px solid var(--border-subtle);display:flex;flex-direction:column;gap:8px;">' +
+                  '<div style="font-size:13px;font-weight:700;">记录本次补货 / 购入</div>' +
+                  '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">' +
+                    '<label style="font-size:12px;">花了多少钱（总价 ¥）*<input id="rp-total" class="field-input" type="number" step="0.01" min="0" placeholder="例如：29.9" style="margin-top:4px;" /></label>' +
+                    '<label style="font-size:12px;">买了多少（' + unit + '）*<input id="rp-qty" class="field-input" type="number" step="any" min="0.001" placeholder="例如：12" style="margin-top:4px;" /></label>' +
+                  '</div>' +
+                  '<div id="rp-preview" style="font-size:12px;color:var(--text-muted);min-height:18px;">输入总价与数量后自动换算单价并比价</div>' +
+                  '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">' +
+                    '<label style="font-size:12px;">购买日期<input id="rp-date" class="field-input" type="date" value="' + getTodayDateStr() + '" style="margin-top:4px;" /></label>' +
+                    '<label style="font-size:12px;">渠道 / 备注（选填）<input id="rp-note" class="field-input" placeholder="如：拼多多 / 山姆 / 618" style="margin-top:4px;" /></label>' +
+                  '</div>' +
+                  '<label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;margin-top:2px;">' +
+                    '<input id="rp-add-qty" type="checkbox" checked style="width:16px;height:16px;cursor:pointer;" />' +
+                    '<span>同时将本次数量累加到库存余量（当前：<strong>' + (Number(it.quantity) || 0) + '</strong> ' + unit + '）</span>' +
+                  '</label>' +
+                  '<div style="display:flex;justify-content:flex-end;margin-top:2px;">' +
+                    '<button type="button" id="rp-submit" class="btn-dark">+ 记录本次补货</button>' +
+                  '</div>' +
+                '</div>' +
+                '<div style="font-size:13px;font-weight:700;">历史比价明细（共 ' + hist.length + ' 条）</div>' +
+                '<div style="display:flex;flex-direction:column;gap:8px;max-height:240px;overflow-y:auto;">' + listHtml + '</div>' +
+                '<div style="display:flex;justify-content:flex-end;margin-top:4px;">' +
+                  '<button type="button" class="btn-light" onclick="closeModal();renderView();">完成</button>' +
+                '</div>' +
+              '</div>' +
+            '</div>' +
+          '</div>';
+
+        var totalEl = document.getElementById('rp-total');
+        var qtyEl = document.getElementById('rp-qty');
+        var prevEl = document.getElementById('rp-preview');
+        function updatePreview() {
+          if (!prevEl || !totalEl || !qtyEl) return;
+          var t = Number(totalEl.value);
+          var q = Number(qtyEl.value);
+          if (!isFinite(t) || t <= 0 || !isFinite(q) || q <= 0) {
+            prevEl.innerHTML = '输入总价与数量后自动换算单价并比价';
+            return;
+          }
+          var up = t / q;
+          var cmpHtml = '';
+          if (stats.minUnitPrice > 0) {
+            var pctMin = Math.round(((up - stats.minUnitPrice) / stats.minUnitPrice) * 100);
+            if (up < stats.minUnitPrice - 0.0001) {
+              cmpHtml = ' · <span style="color:var(--ok);font-weight:700;">刷新史低！（原史低 ¥' + formatUnitPrice(stats.minUnitPrice) + '）</span>';
+            } else if (pctMin <= 0) {
+              cmpHtml = ' · <span style="color:var(--ok);font-weight:600;">持平史低</span>';
+            } else {
+              cmpHtml = ' · <span style="color:var(--warn);font-weight:600;">比史低 ¥' + formatUnitPrice(stats.minUnitPrice) + ' 贵 ' + pctMin + '%</span>';
+            }
+          }
+          prevEl.innerHTML = '折合单价：<strong style="color:var(--accent-text);">¥' + formatUnitPrice(up) + '/' + unit + '</strong>' + cmpHtml;
+        }
+        if (totalEl) totalEl.addEventListener('input', updatePreview);
+        if (qtyEl) qtyEl.addEventListener('input', updatePreview);
+
+        var subBtn = document.getElementById('rp-submit');
+        if (subBtn) subBtn.onclick = function () {
+          var t = Number(totalEl && totalEl.value);
+          var q = Number(qtyEl && qtyEl.value);
+          if (!isFinite(t) || t <= 0) return showToast('请填写大于 0 的实付总价', 'err');
+          if (!isFinite(q) || q <= 0) return showToast('请填写大于 0 的购入数量', 'err');
+          var dt = (document.getElementById('rp-date').value || '').trim() || getTodayDateStr();
+          var nt = (document.getElementById('rp-note').value || '').trim();
+          var addToStock = !!(document.getElementById('rp-add-qty') && document.getElementById('rp-add-qty').checked);
+          var up = Number((t / q).toFixed(4));
+
+          it.purchaseHistory = normalizePurchaseHistory(it);
+          it.purchaseHistory.unshift({
+            id: 'p_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+            date: dt,
+            totalPrice: Number(t.toFixed(2)),
+            qty: Number(q.toFixed(3)),
+            unit: it.unit || '件',
+            unitPrice: up,
+            note: nt,
+            createdAt: Date.now()
+          });
+          it.purchaseHistory = normalizePurchaseHistory(it);
+          var latestStats = getItemPriceStats(it);
+          if (latestStats.latestUnitPrice > 0) {
+            it.price = Number(latestStats.latestUnitPrice.toFixed(3));
+          }
+
+          if (addToStock) {
+            var nextQty = Number(((Number(it.quantity) || 0) + q).toFixed(3));
+            it.quantity = nextQty;
+            var thresh = Math.max(0, Number(it.lowThreshold) || 0);
+            if (nextQty === 0) it.status = '用完';
+            else if (thresh > 0) it.status = nextQty <= thresh ? '偏低' : '充足';
+            else if (it.status === '用完') it.status = '充足';
+          }
+
+          saveAll();
+          showToast(addToStock ? ('已记录补货，单价 ¥' + formatUnitPrice(up) + '，库存已更新') : ('已记录比价，单价 ¥' + formatUnitPrice(up)), 'ok');
+          draw();
+        };
+      }
+
+      window.delPurchaseRow = function (encId) {
+        var pid = decodeURIComponent(encId);
+        if (!confirm('确定删除这条比价记录吗？')) return;
+        it.purchaseHistory = normalizePurchaseHistory(it).filter(function (x) { return x.id !== pid; });
+        var latestStats = getItemPriceStats(it);
+        if (latestStats.latest && latestStats.latest.unitPrice > 0) {
+          it.price = Number(latestStats.latest.unitPrice.toFixed(3));
+        }
+        saveAll();
+        showToast('已删除比价记录');
         draw();
       };
 
@@ -4374,6 +4690,10 @@
                 '</select></label>' +
               '</div>' +
               '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">' +
+                '<label style="font-size:12px;">参考单价（¥/单位，选填）<input id="f-iprice" class="field-input" type="number" step="0.01" min="0" value="' + (ex && Number(ex.price) > 0 ? formatUnitPrice(ex.price) : '') + '" placeholder="例如：2.5" style="margin-top:4px;" /></label>' +
+                '<label style="font-size:12px;">' + (ex ? '本次新购总价（¥，选填记入比价）' : '本次实付总价（¥，自动算单价并记入比价）') + '<input id="f-itotal" class="field-input" type="number" step="0.01" min="0" value="" placeholder="例如：29.9" style="margin-top:4px;" /></label>' +
+              '</div>' +
+              '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">' +
                 '<label style="font-size:12px;">偏低提醒线（选填，余量≤此数自动变偏低）<input id="f-ithresh" class="field-input" type="number" min="0" value="' + (ex && Number(ex.lowThreshold) > 0 ? ex.lowThreshold : '') + '" placeholder="例如：2" style="margin-top:4px;" /></label>' +
                 '<label style="font-size:12px;">保质期 / 到期日（选填，临期14天提醒）<input id="f-iexpiry" class="field-input" type="date" value="' + esc(ex && ex.expiryDate || '') + '" style="margin-top:4px;" /></label>' +
               '</div>' +
@@ -4456,6 +4776,20 @@
         initPath: initPath
       });
 
+      var totalInp = document.getElementById('f-itotal');
+      var qtyInp = document.getElementById('f-iqty');
+      var priceInp = document.getElementById('f-iprice');
+      function syncUnitPriceFromTotal() {
+        if (!totalInp || !qtyInp || !priceInp) return;
+        var t = Number(totalInp.value);
+        var q = Number(qtyInp.value);
+        if (isFinite(t) && t > 0 && isFinite(q) && q > 0) {
+          priceInp.value = formatUnitPrice(t / q);
+        }
+      }
+      if (totalInp) totalInp.addEventListener('input', syncUnitPriceFromTotal);
+      if (qtyInp) qtyInp.addEventListener('input', syncUnitPriceFromTotal);
+
       document.getElementById('f-ifile').onchange = async function (e) {
         if (!e.target.files[0]) return;
         isProcessingImg = true;
@@ -4517,6 +4851,24 @@
         var recLocPath = normalizeAndEnsureLocationPath(recScenario, (document.getElementById('f-iloc').value || '').trim());
 
         var recQty = Math.max(0, Number(document.getElementById('f-iqty').value) || 0);
+        var recUnit = (document.getElementById('f-iunit').value || '件').trim();
+        var recPrice = Math.max(0, Number(document.getElementById('f-iprice').value) || 0);
+        var recTotal = Math.max(0, Number(document.getElementById('f-itotal').value) || 0);
+        var nextPurchaseHist = ex ? normalizePurchaseHistory(ex) : [];
+        if (recTotal > 0 && recQty > 0) {
+          var calcUnitP = Number((recTotal / recQty).toFixed(4));
+          if (recPrice <= 0) recPrice = Number(calcUnitP.toFixed(3));
+          nextPurchaseHist.unshift({
+            id: 'p_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+            date: getTodayDateStr(),
+            totalPrice: Number(recTotal.toFixed(2)),
+            qty: Number(recQty.toFixed(3)),
+            unit: recUnit,
+            unitPrice: calcUnitP,
+            note: ex ? '编辑时记录' : '首次录入',
+            createdAt: Date.now()
+          });
+        }
         var recThresh = Math.max(0, Math.round(Number(document.getElementById('f-ithresh').value) || 0));
         var recStatus = document.getElementById('f-istatus').value;
         if (recQty === 0) recStatus = '用完';
@@ -4528,7 +4880,9 @@
           scenario: recScenario,
           locationPath: recLocPath,
           quantity: recQty,
-          unit: (document.getElementById('f-iunit').value || '件').trim(),
+          unit: recUnit,
+          price: recPrice > 0 ? Number(recPrice.toFixed(3)) : 0,
+          purchaseHistory: nextPurchaseHist,
           status: recStatus,
           lowThreshold: recThresh,
           expiryDate: (document.getElementById('f-iexpiry').value || '').trim(),
