@@ -228,6 +228,27 @@ export default {
         .slice(0, 5)
         .map((i) => ({ name: i.name, expiryDate: i.expiryDate }));
 
+      const clothes = Array.isArray(d.clothes) ? d.clothes : [];
+      const clothTotalQty = clothes.reduce((a, c) => a + Math.max(1, Number(c && c.quantity) || 1), 0);
+      const clothTotalValue = Number(
+        clothes.reduce((a, c) => a + (Number(c && c.price) || 0) * Math.max(1, Number(c && c.quantity) || 1), 0).toFixed(2)
+      );
+      const unwornList = clothes.filter((c) => (Number(c && c.wearCount) || 0) === 0);
+      const topWornClothes = clothes
+        .slice()
+        .sort((a, b) => (Number(b && b.wearCount) || 0) - (Number(a && a.wearCount) || 0))
+        .slice(0, 4)
+        .map((c) => ({
+          name: String((c && c.name) || "").slice(0, 24),
+          wearCount: Number(c && c.wearCount) || 0,
+          mainCat: String((c && c.mainCat) || ""),
+          price: Number(c && c.price) || 0
+        }));
+      const unwornSample = unwornList.slice(0, 3).map((c) => ({
+        name: String((c && c.name) || "").slice(0, 24),
+        mainCat: String((c && c.mainCat) || "")
+      }));
+
       return jsonRes({
         ok: true,
         today,
@@ -239,7 +260,14 @@ export default {
         lowItems,
         expiringItems,
         itemCount: items.length,
-        clothCount: Array.isArray(d.clothes) ? d.clothes.length : 0,
+        clothCount: clothes.length,
+        clothTotalQty,
+        clothTotalValue,
+        unwornCount: unwornList.length,
+        topWornClothes,
+        unwornSample,
+        outfitCount: Array.isArray(d.outfits) ? d.outfits.length : 0,
+        packingCount: Array.isArray(d.packingLists) ? d.packingLists.length : 0,
         updatedAt: Number(d.updatedAt) || 0
       });
     }
