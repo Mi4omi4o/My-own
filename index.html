@@ -2031,10 +2031,10 @@
     };
 
     var TODO_QUADRANTS = [
-      { id: 'q1', name: '重要·紧急', short: '重要紧急', color: '#D96B52' },
-      { id: 'q2', name: '重要·不紧急', short: '重要不急', color: '#CFA054' },
-      { id: 'q3', name: '紧急·影响较小', short: '紧急影响小', color: '#7091AD' },
-      { id: 'q4', name: '不紧急·影响较小', short: '不急影响小', color: '#6E9D80' }
+      { id: 'q1', name: '重要·紧急', short: '重要·紧急', color: '#D96B52' },
+      { id: 'q2', name: '重要·不紧急', short: '重要·不紧急', color: '#CFA054' },
+      { id: 'q3', name: '不重要·紧急', short: '不重要·紧急', color: '#7091AD' },
+      { id: 'q4', name: '不紧急·不重要', short: '不紧急·不重要', color: '#6E9D80' }
     ];
 
     function normalizeTodoSettings(raw) {
@@ -2319,7 +2319,8 @@
       stylistScenario: '跟随当前',
       highlightItemId: null,
       highlightClothId: null,
-      todoView: 'board', // 'board' | 'list' | 'day' | 'week' | 'month' | 'focus'
+      todoView: 'month', // 'day' | 'week' | 'month' | 'focus'
+      dashTodoView: 'board', // 'board' | 'list'
       todoScope: 'date', // 'date' | 'all' | 'archived'
       todoSelectedDate: getTodayDateStr(),
       todoWeekCollapsed: false,
@@ -7221,11 +7222,11 @@
       var remOnCount = store.dailyReminders.filter(function (x) { return x && x.enabled; }).length;
 
       var headerCard =
-        '<div class="card" style="display:flex;flex-direction:column;gap:10px;">' +
+        '<div id="todo-cal-gesture-zone" class="card" style="display:flex;flex-direction:column;gap:10px;" ontouchstart="window._todoTouchY=event.touches&&event.touches[0]?event.touches[0].clientY:0" ontouchend="var dy=(event.changedTouches&&event.changedTouches[0]?event.changedTouches[0].clientY:0)-(window._todoTouchY||0);if(Math.abs(dy)>42){state.todoView=(dy>0?\'month\':\'board\');renderView();}">' +
           '<div class="todo-toolbar">' +
             '<div class="seg-control">' +
               [
-                { id: 'board', label: '看板' },
+                { id: 'board', label: '四象限' },
                 { id: 'list', label: '列表' },
                 { id: 'day', label: '日' },
                 { id: 'week', label: '周' },
@@ -7291,7 +7292,8 @@
                       }).join('') +
                     '</div>'
                   : '') +
-                '<button type="button" class="week-collapse-bar" aria-label="折叠或展开一周日期栏" title="' + (state.todoWeekCollapsed ? '展开一周日期栏' : '折叠一周日期栏') + '" onclick="state.todoWeekCollapsed=!state.todoWeekCollapsed;renderView();"><span class="week-collapse-handle"></span></button>' +
+                '<button type="button" class="week-collapse-bar" aria-label="下拉切换大月历或上拉切换四象限" title="' + (state.todoView === 'month' ? '点击/上拉切回四象限' : '点击/下拉展开大月历') + '" onclick="state.todoView=(state.todoView===\'month\'?\'board\':\'month\');renderView();"><span class="week-collapse-handle"></span></button>' +
+                '<div style="text-align:center;font-size:10px;color:var(--text-muted);margin-top:-2px;">' + (state.todoView === 'month' ? '上拉或点横线 → 展开独立四象限 + 待分类' : '下拉或点横线 → 展开 P2 大月历视图') + '</div>' +
               '</div>'
             : '') +
         '</div>';
@@ -8651,64 +8653,118 @@
       applyAutoPostponeIfNeeded();
       ensureTodoStore();
       var today = getTodayDateStr();
-      var dObj = parseDateLocal(today);
-      var todayAll = getActiveTasksForDate(today, { scope: 'date', ignoreHideCompleted: true });
-      var todayRemain = todayAll.filter(function (t) { return !isTaskDoneOnDate(t, today); });
-      var todayDoneCnt = todayAll.length - todayRemain.length;
-      var nextUp = todayRemain[0] || null;
-      var miniList = todayRemain.slice(0, 4);
+      var selDate = state.todoSelectedDate || today;
+      var dObj = parseDateLocal(selDate);
+      var weekDates = getWeekDatesOf(selDate);
+      var dateHeading = selDate === today ? '今天' : ((dObj.getMonth() + 1) + '月' + dObj.getDate() + '日');
+      var remOnCount = (store.dailyReminders || []).filter(function (x) { return x && x.enabled; }).length;
 
-      return '<div class="dash-todo-grid">' +
-        '<div class="card" style="display:flex;flex-direction:column;justify-content:space-between;gap:10px;">' +
-          '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">' +
-            '<div>' +
-              '<div style="font-size:11px;color:var(--accent-text);font-weight:700;letter-spacing:0.5px;">' + dObj.getFullYear() + '年' + (dObj.getMonth() + 1) + '月 · 周' + getWeekdayChar(dObj.getDay()) + '</div>' +
-              '<div style="font-size:30px;font-weight:800;line-height:1.1;margin-top:2px;">' + dObj.getDate() + '<span style="font-size:13px;font-weight:500;color:var(--text-muted);margin-left:8px;">剩余 <strong>' + todayRemain.length + '</strong> 项 · 已完 ' + todayDoneCnt + '</span></div>' +
-            '</div>' +
-            '<div style="display:flex;gap:6px;">' +
-              '<button type="button" class="btn-xs" onclick="goTab(\'todo\')">日程看板 ›</button>' +
-              '<button type="button" class="btn-dark" style="padding:5px 10px;font-size:12px;" onclick="openTaskForm(null, { date: \'' + today + '\' })">+ 待办</button>' +
-            '</div>' +
+      var baseTasks = getActiveTasksForDate(selDate, { scope: state.todoScope });
+      var unscheduledTasks = store.tasks.filter(function (t) {
+        if (!t || t.deletedAt > 0 || t.archived || t.date) return false;
+        if (store.todoSettings.hideCompleted && t.completed) return false;
+        return true;
+      });
+      var boardPool = state.todoScope === 'all' ? baseTasks : baseTasks.concat(unscheduledTasks.filter(function (u) { return u.quadrant !== 'inbox'; }));
+      var inboxPool = store.tasks.filter(function (t) {
+        if (!t || t.deletedAt > 0 || t.archived || t.quadrant !== 'inbox') return false;
+        if (store.todoSettings.hideCompleted && isTaskDoneOnDate(t, selDate)) return false;
+        if (state.todoScope === 'date' && t.date && !isTaskOnDate(t, selDate)) return false;
+        return true;
+      });
+
+      function renderDashQuadItem(t) {
+        var done = isTaskDoneOnDate(t, selDate);
+        var idA = encArg(t.id);
+        var dA = encArg(selDate);
+        var timeTxt = formatTimeSpan(t);
+        return '<div class="quad-task-item q-' + esc(t.quadrant) + (done ? ' done' : '') + '" draggable="true" ondragstart="onTaskDragStart(event, \'' + idA + '\')" ondblclick="event.stopPropagation();openTaskForm(\'' + idA + '\')">' +
+          '<button type="button" class="task-check' + (done ? ' checked' : '') + '" aria-label="切换完成" onclick="event.stopPropagation();toggleTaskDone(\'' + idA + '\', decodeURIComponent(\'' + dA + '\'))">' +
+            (done ? uiIcon('check', 10) : '') +
+          '</button>' +
+          '<div style="flex:1;min-width:0;cursor:pointer;" onclick="event.stopPropagation();openTaskForm(\'' + idA + '\')">' +
+            '<div class="task-title" style="font-size:12.5px;font-weight:500;">' + esc(t.title) + '</div>' +
+            (timeTxt ? '<div style="font-size:10px;color:var(--text-muted);">' + esc(timeTxt) + '</div>' : '') +
           '</div>' +
-          '<div style="padding:10px 12px;border-radius:14px;background:var(--glass-sub);border:1px solid var(--border-subtle);">' +
-            '<div style="font-size:11px;color:var(--text-muted);margin-bottom:4px;">今日下一项（Next Up）</div>' +
-            (nextUp
-              ? '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
-                  '<div style="display:flex;align-items:center;gap:8px;min-width:0;">' +
-                    '<button type="button" class="task-check q-' + esc(nextUp.quadrant) + '" onclick="toggleTaskDone(\'' + encArg(nextUp.id) + '\', \'' + today + '\')"></button>' +
-                    '<div style="min-width:0;cursor:pointer;" onclick="openTaskForm(\'' + encArg(nextUp.id) + '\')">' +
-                      '<div style="font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(nextUp.title) + '</div>' +
-                      '<div style="font-size:11px;color:var(--text-muted);">' + esc(getQuadInfo(nextUp.quadrant).name) + (nextUp.startTime ? (' · ' + esc(formatTimeSpan(nextUp))) : '') + '</div>' +
-                    '</div>' +
+        '</div>';
+      }
+
+      var innerBodyHtml = '';
+      if (state.dashTodoView === 'list') {
+        var prevV = state.todoView;
+        state.todoView = 'list';
+        innerBodyHtml = renderTodoBodyHtml();
+        state.todoView = prevV;
+      } else {
+        innerBodyHtml =
+          '<div class="quad-grid" style="gap:8px;">' +
+            TODO_QUADRANTS.map(function (q) {
+              var qItems = boardPool.filter(function (t) { return t.quadrant === q.id; });
+              return '<div class="q-' + q.id + '" style="background:var(--glass-sub);border:1px solid var(--border-subtle);border-radius:16px;padding:10px;min-height:132px;display:flex;flex-direction:column;gap:6px;" ondragover="onQuadDragOver(event, this)" ondragleave="onQuadDragLeave(this)" ondrop="onQuadDrop(event, this, \'' + q.id + '\')" ondblclick="openTaskForm(null, { quadrant: \'' + q.id + '\', date: state.todoScope===\'date\' ? state.todoSelectedDate : \'\' })">' +
+                '<div class="quad-head">' +
+                  '<div style="display:flex;align-items:center;gap:5px;min-width:0;">' +
+                    '<span class="quad-dot" style="background:' + q.color + ';"></span>' +
+                    '<strong style="font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(q.name) + '</strong>' +
                   '</div>' +
-                  '<button type="button" class="btn-xs" style="color:var(--accent-text);flex-shrink:0;" onclick="startFocusForTask(\'' + encArg(nextUp.id) + '\')">' + uiIcon('timer', 12) + ' 专注</button>' +
-                '</div>'
-              : '<div style="font-size:12px;color:var(--ok);font-weight:600;">今日排程任务已全部清空！</div>') +
+                  '<button type="button" class="quad-plus-btn" aria-label="新建任务" onclick="event.stopPropagation();openTaskForm(null, { quadrant: \'' + q.id + '\', date: state.todoScope===\'date\' ? state.todoSelectedDate : \'\' })">' + uiIcon('plus', 15) + '</button>' +
+                '</div>' +
+                '<div style="display:flex;flex-direction:column;gap:3px;flex:1;">' +
+                  qItems.map(renderDashQuadItem).join('') +
+                '</div>' +
+              '</div>';
+            }).join('') +
+          '</div>' +
+          '<div class="q-inbox" style="background:var(--glass-sub);border:1px solid var(--border-subtle);border-radius:16px;padding:10px;min-height:74px;display:flex;flex-direction:column;gap:5px;" ondragover="onQuadDragOver(event, this)" ondragleave="onQuadDragLeave(this)" ondrop="onQuadDrop(event, this, \'inbox\')" ondblclick="openTaskForm(null, { quadrant: \'inbox\', date: \'\' })">' +
+            '<div class="quad-head">' +
+              '<div style="display:flex;align-items:center;gap:5px;">' +
+                '<span class="quad-dot" style="background:#8C857B;"></span>' +
+                '<strong style="font-size:12.5px;font-weight:600;">待分类</strong>' +
+              '</div>' +
+              '<button type="button" class="quad-plus-btn" aria-label="添加到待分类" onclick="event.stopPropagation();openTaskForm(null, { quadrant: \'inbox\', date: \'\' })">' + uiIcon('plus', 15) + '</button>' +
+            '</div>' +
+            '<div style="display:flex;flex-direction:column;gap:3px;">' +
+              inboxPool.map(renderDashQuadItem).join('') +
+            '</div>' +
+          '</div>';
+      }
+
+      return '<div class="card" style="border-radius:24px;padding:14px;display:flex;flex-direction:column;gap:10px;">' +
+        '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
+          '<div style="display:flex;align-items:center;gap:8px;">' +
+            '<strong style="font-size:18px;font-weight:700;cursor:pointer;" onclick="setTodoDate(getTodayDateStr())">' + esc(dateHeading) + '</strong>' +
+            (selDate !== today ? '<button type="button" class="btn-xs" style="color:var(--accent-text);" onclick="setTodoDate(getTodayDateStr())">回今天</button>' : '') +
+          '</div>' +
+          '<div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">' +
+            '<div class="seg-control">' +
+              '<button type="button" class="seg-btn' + (state.dashTodoView !== 'list' ? ' active' : '') + '" onclick="state.dashTodoView=\'board\';renderView();">看板</button>' +
+              '<button type="button" class="seg-btn' + (state.dashTodoView === 'list' ? ' active' : '') + '" onclick="state.dashTodoView=\'list\';renderView();">列表</button>' +
+            '</div>' +
+            '<button type="button" class="btn-xs" title="专注" onclick="state.todoView=\'focus\';goTab(\'todo\')">' + uiIcon('timer', 13) + '</button>' +
+            '<button type="button" class="btn-xs" title="提醒" onclick="openDailyRemindersModal()">' + uiIcon('bell', 13) + (remOnCount > 0 ? (' ' + remOnCount) : '') + '</button>' +
+            '<button type="button" class="btn-xs" style="color:var(--accent-text);" onclick="state.todoView=\'month\';goTab(\'todo\')">日程 ›</button>' +
           '</div>' +
         '</div>' +
 
-        '<div class="card" style="display:flex;flex-direction:column;gap:8px;">' +
-          '<div style="display:flex;justify-content:space-between;align-items:center;">' +
-            '<strong style="font-size:13px;">迷你四象限 & 今日快捷清单</strong>' +
-            '<div style="display:flex;gap:4px;">' +
-              TODO_QUADRANTS.map(function (q) {
-                var c = todayRemain.filter(function (t) { return t.quadrant === q.id; }).length;
-                return '<span class="tag-pill q-' + q.id + '" style="background:var(--q-soft);color:var(--q-color);cursor:pointer;" onclick="state.todoView=\'board\';goTab(\'todo\')">' + esc(q.short) + ' ' + c + '</span>';
-              }).join('') +
-            '</div>' +
-          '</div>' +
-          (miniList.length === 0
-            ? '<div style="font-size:12px;color:var(--text-muted);padding:10px 0;">今日暂无待办，点「+ 待办」或按 Ctrl/Cmd+N 极速记录</div>'
-            : '<div style="display:flex;flex-direction:column;gap:5px;">' +
-                miniList.map(function (t) {
-                  return '<div class="task-row q-' + esc(t.quadrant) + '" style="padding:6px 8px;">' +
-                    '<button type="button" class="task-check" style="width:16px;height:16px;" onclick="toggleTaskDone(\'' + encArg(t.id) + '\', \'' + today + '\')"></button>' +
-                    '<div style="flex:1;min-width:0;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;" onclick="openTaskForm(\'' + encArg(t.id) + '\')">' + esc(t.title) + '</div>' +
-                    (t.startTime ? '<span style="font-size:10px;color:var(--text-muted);flex-shrink:0;">' + esc(t.startTime) + '</span>' : '') +
-                  '</div>';
+        '<div class="week-strip-wrap">' +
+          (!state.todoWeekCollapsed
+            ? '<div class="week-strip-grid">' +
+                weekDates.map(function (wd) {
+                  var wdObj = parseDateLocal(wd);
+                  var isToday = wd === today;
+                  var isSel = wd === selDate;
+                  var cnt = getActiveTasksForDate(wd, { scope: 'date', ignoreHideCompleted: false }).length;
+                  return '<button type="button" class="week-day-pill' + (isSel ? ' selected' : '') + (isToday ? ' is-today' : '') + '" onclick="setTodoDate(\'' + wd + '\')">' +
+                    '<span style="font-size:10px;opacity:0.72;">周' + getWeekdayChar(wdObj.getDay()) + '</span>' +
+                    '<strong style="font-size:14px;">' + wdObj.getDate() + '</strong>' +
+                    (cnt > 0 ? '<span class="week-day-dot"></span>' : '<span style="height:5px;"></span>') +
+                  '</button>';
                 }).join('') +
-              '</div>') +
+              '</div>'
+            : '') +
+          '<button type="button" class="week-collapse-bar" aria-label="折叠或展开一周日期栏" onclick="state.todoWeekCollapsed=!state.todoWeekCollapsed;renderView();"><span class="week-collapse-handle"></span></button>' +
         '</div>' +
+
+        innerBodyHtml +
       '</div>';
     }
 
