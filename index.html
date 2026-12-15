@@ -8812,6 +8812,8 @@
       var mode = 'image'; // 'image' | 'json'
       var previewImg = '';
       var isParsing = false;
+      var parseProgress = 0;
+      var parseTimer = null;
       var parseStatus = '';
       var showBellEditor = false;
       var bells = JSON.parse(JSON.stringify(DEFAULT_BELL_SCHEDULE));
@@ -8887,7 +8889,17 @@
                         '<button type="button" id="tt-run-ai" class="btn-dark" ' + (!previewImg || isParsing ? 'disabled style="opacity:0.55;"' : '') + '>' + (isParsing ? '正在 AI 识别中...' : (uiIcon('sparkles', 14) + ' 开始 AI 识图')) + '</button>' +
                       '</div>' +
                       (previewImg ? '<img src="' + previewImg + '" alt="课表预览" style="max-height:180px;object-fit:contain;border-radius:12px;border:1px solid var(--border-subtle);background:#fff;" />' : '') +
-                      (parseStatus ? '<div style="font-size:12px;color:var(--accent-text);">' + esc(parseStatus) + '</div>' : '') +
+                      (isParsing || parseProgress === 100
+                        ? '<div style="display:flex;flex-direction:column;gap:5px;">' +
+                            '<div style="display:flex;justify-content:space-between;align-items:center;font-size:11.5px;">' +
+                              '<span id="tt-ai-stage" style="color:var(--accent-text);font-weight:600;">' + esc(parseStatus || '正在识别...') + '</span>' +
+                              '<strong id="tt-ai-pct" style="font-variant-numeric:tabular-nums;color:var(--text-primary);">' + Math.round(parseProgress) + '%</strong>' +
+                            '</div>' +
+                            '<div style="height:7px;border-radius:999px;background:var(--border-subtle);overflow:hidden;">' +
+                              '<div id="tt-ai-bar" style="height:100%;width:' + Math.round(parseProgress) + '%;border-radius:999px;background:' + (parseProgress >= 100 ? 'var(--ok)' : 'var(--accent)') + ';transition:width 0.32s ease, background-color 0.25s ease;"></div>' +
+                            '</div>' +
+                          '</div>'
+                        : (parseStatus ? '<div style="font-size:12px;color:var(--accent-text);">' + esc(parseStatus) + '</div>' : '')) +
                     '</div>'
                   : '<div style="padding:12px;border-radius:16px;background:var(--glass-sub);border:1px solid var(--border-subtle);display:flex;flex-direction:column;gap:8px;">' +
                       '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
@@ -8992,8 +9004,24 @@
         if (aiBtn) aiBtn.onclick = async function () {
           if (!previewImg || isParsing) return;
           isParsing = true;
-          parseStatus = '正在调用 Cloudflare Workers AI 识别课程表，通常需要 5~15 秒...';
+          parseProgress = 8;
+          parseStatus = '正在上传课表图片...';
           draw();
+          if (parseTimer) clearInterval(parseTimer);
+          parseTimer = setInterval(function () {
+            if (!isParsing) return;
+            var step = parseProgress < 40 ? 6 : (parseProgress < 75 ? 3.5 : (parseProgress < 92 ? 1.2 : 0.3));
+            parseProgress = Math.min(95, parseProgress + step);
+            if (parseProgress >= 80) parseStatus = '正在整理课程结构与节次时间...';
+            else if (parseProgress >= 45) parseStatus = '正在调用 Cloudflare Workers AI 识图解析...';
+            else if (parseProgress >= 18) parseStatus = '正在分析课表网格与星期列...';
+            var barEl = document.getElementById('tt-ai-bar');
+            var pctEl = document.getElementById('tt-ai-pct');
+            var stgEl = document.getElementById('tt-ai-stage');
+            if (barEl) barEl.style.width = Math.round(parseProgress) + '%';
+            if (pctEl) pctEl.textContent = Math.round(parseProgress) + '%';
+            if (stgEl) stgEl.textContent = parseStatus;
+          }, 320);
           try {
             var headers = { 'Content-Type': 'application/json' };
             var tok = getActiveToken();
@@ -9009,12 +9037,15 @@
             }
             var rawList = Array.isArray(data.courses) ? data.courses : [];
             courses = rawList.map(resolveTimesByPeriods).filter(function (x) { return !!x.name; });
+            parseProgress = 100;
             parseStatus = courses.length > 0
-              ? ('识别完成！共提取 ' + courses.length + ' 门课程（模型：' + (data.model || 'Workers AI') + '），请在下方核对后点击导入')
+              ? ('识别完成！共提取 ' + courses.length + ' 门课程，请在下方核对后点击导入')
               : '未在图片中识别到课程，请换更清晰的课表截图，或切到「粘贴 JSON 兜底」';
           } catch (err) {
+            parseProgress = 0;
             parseStatus = 'AI 识图未成功：' + (err.message || '网络异常') + '（可切到「粘贴 JSON 兜底」免费导入）';
           } finally {
+            if (parseTimer) { clearInterval(parseTimer); parseTimer = null; }
             isParsing = false;
             draw();
           }
