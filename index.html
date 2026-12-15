@@ -7371,7 +7371,7 @@
       var remOnCount = store.dailyReminders.filter(function (x) { return x && x.enabled; }).length;
 
       var headerCard =
-        '<div id="todo-cal-gesture-zone" class="card" style="display:flex;flex-direction:column;gap:10px;" ontouchstart="window._todoTouchY=event.touches&&event.touches[0]?event.touches[0].clientY:0" ontouchend="var dy=(event.changedTouches&&event.changedTouches[0]?event.changedTouches[0].clientY:0)-(window._todoTouchY||0);if(Math.abs(dy)>42){state.todoView=(dy>0?\'month\':\'board\');renderView();}">' +
+        '<div id="todo-cal-gesture-zone" class="card" style="display:flex;flex-direction:column;gap:10px;">' +
           '<div class="todo-toolbar">' +
             '<div class="seg-control seg-full">' +
               [
@@ -7415,7 +7415,7 @@
                 '</div>' +
               '</div>' +
 
-              '<div class="week-strip-wrap">' +
+              '<div class="week-strip-wrap" ontouchstart="window._todoTouchY=event.touches&&event.touches[0]?event.touches[0].clientY:0" ontouchend="if(state.todoView!==\'month\'&&state.todoView!==\'board\')return;var dy=(event.changedTouches&&event.changedTouches[0]?event.changedTouches[0].clientY:0)-(window._todoTouchY||0);if(Math.abs(dy)>55){state.todoView=(dy>0?\'month\':\'board\');renderView();}">' +
                 '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">' +
                   '<div style="display:flex;align-items:center;gap:6px;">' +
                     '<button type="button" class="btn-xs" onclick="setTodoDate(addDaysStr(state.todoSelectedDate, -7))">‹ 上周</button>' +
