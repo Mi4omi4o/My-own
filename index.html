@@ -7415,7 +7415,7 @@
                 '</div>' +
               '</div>' +
 
-              '<div class="week-strip-wrap" ontouchstart="window._todoTouchY=event.touches&&event.touches[0]?event.touches[0].clientY:0" ontouchend="if(state.todoView!==\'month\'&&state.todoView!==\'board\')return;var dy=(event.changedTouches&&event.changedTouches[0]?event.changedTouches[0].clientY:0)-(window._todoTouchY||0);if(Math.abs(dy)>55){state.todoView=(dy>0?\'month\':\'board\');renderView();}">' +
+              '<div class="week-strip-wrap">' +
                 '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">' +
                   '<div style="display:flex;align-items:center;gap:6px;">' +
                     '<button type="button" class="btn-xs" onclick="setTodoDate(addDaysStr(state.todoSelectedDate, -7))">‹ 上周</button>' +
@@ -7442,8 +7442,8 @@
                       }).join('') +
                     '</div>'
                   : '') +
-                '<button type="button" class="week-collapse-bar" aria-label="下拉切换大月历或上拉切换四象限" title="' + (state.todoView === 'month' ? '点击/上拉切回四象限' : '点击/下拉展开大月历') + '" onclick="state.todoView=(state.todoView===\'month\'?\'board\':\'month\');renderView();"><span class="week-collapse-handle"></span></button>' +
-                '<div style="text-align:center;font-size:10px;color:var(--text-muted);margin-top:-2px;">' + (state.todoView === 'month' ? '上拉或点横线 → 展开独立四象限 + 待分类' : '下拉或点横线 → 展开 P2 大月历视图') + '</div>' +
+                '<button type="button" class="week-collapse-bar" aria-label="点击切换大月历或四象限" title="' + (state.todoView === 'month' ? '点击切回四象限' : '点击展开大月历') + '" onclick="state.todoView=(state.todoView===\'month\'?\'board\':\'month\');renderView();"><span class="week-collapse-handle"></span></button>' +
+                '<div style="text-align:center;font-size:10px;color:var(--text-muted);margin-top:-2px;">' + (state.todoView === 'month' ? '点横线 → 切换独立四象限 + 待分类' : '点横线 → 展开大月历视图') + '</div>' +
               '</div>'
             : '') +
         '</div>';
