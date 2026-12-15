@@ -9,3 +9,6 @@ binding = "ASSETS"
 [[kv_namespaces]]
 binding = "OWN_KV"
 id = "6183afd7b56c4248bbb7897812c3291a"
+
+[ai]
+binding = "AI"

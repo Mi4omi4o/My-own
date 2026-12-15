@@ -1,109 +1,244 @@
+// worker.js
+const JSON_HEADERS = {
+  "Content-Type": "application/json; charset=utf-8",
+  "Cache-Control": "no-store"
+};
+
+function jsonRes(obj, status = 200) {
+  return new Response(JSON.stringify(obj), { status, headers: JSON_HEADERS });
+}
+
+function extractJsonArray(rawText) {
+  const txt = String(rawText || "").trim();
+  const fenced = txt.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fenced ? fenced[1].trim() : txt;
+  const start = candidate.indexOf("[");
+  const end = candidate.lastIndexOf("]");
+  if (start >= 0 && end > start) {
+    return JSON.parse(candidate.slice(start, end + 1));
+  }
+  const parsed = JSON.parse(candidate);
+  if (Array.isArray(parsed)) return parsed;
+  if (parsed && Array.isArray(parsed.courses)) return parsed.courses;
+  return [];
+}
+
+function normalizeParsedCourse(c) {
+  if (!c || typeof c !== "object") return null;
+  const name = String(c.name || c.title || c.course || "").trim();
+  if (!name) return null;
+  let day = Number(c.day || c.weekday || c.dayOfWeek);
+  if (!Number.isFinite(day) || day < 1 || day > 7) day = 1;
+  const startPeriod = Math.max(0, Math.min(16, Number(c.startPeriod) || 0));
+  const endPeriod = Math.max(startPeriod, Math.min(16, Number(c.endPeriod) || startPeriod));
+  const startTime = /^\d{1,2}:\d{2}$/.test(String(c.startTime || "").trim())
+    ? String(c.startTime).trim().replace(/^(\d):/, "0$1:")
+    : "";
+  const endTime = /^\d{1,2}:\d{2}$/.test(String(c.endTime || "").trim())
+    ? String(c.endTime).trim().replace(/^(\d):/, "0$1:")
+    : "";
+  const weekStart = Math.max(1, Math.min(30, Number(c.weekStart) || 1));
+  const weekEnd = Math.max(weekStart, Math.min(30, Number(c.weekEnd) || 16));
+  let weekType = String(c.weekType || "all").toLowerCase();
+  if (weekType !== "odd" && weekType !== "even") weekType = "all";
+  return {
+    name,
+    day: Math.round(day),
+    startPeriod: Math.round(startPeriod),
+    endPeriod: Math.round(endPeriod),
+    startTime,
+    endTime,
+    location: String(c.location || c.room || "").trim(),
+    teacher: String(c.teacher || "").trim(),
+    weekStart: Math.round(weekStart),
+    weekEnd: Math.round(weekEnd),
+    weekType
+  };
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-
-    // 防止直接访问后端源码或配置文件
     if (
-      url.pathname === '/worker.js' ||
-      url.pathname === '/wrangler.toml' ||
-      url.pathname === '/wrangler.jsonc'
+      url.pathname === "/worker.js" ||
+      url.pathname === "/wrangler.toml" ||
+      url.pathname === "/wrangler.jsonc"
     ) {
-      return new Response('Not Found', { status: 404 });
+      return new Response("Not Found", { status: 404 });
     }
 
-    // 多设备令牌数据同步接口
-    if (url.pathname === '/api/sync') {
-      const headers = {
-        'Content-Type': 'application/json; charset=utf-8',
-        'Cache-Control': 'no-store'
-      };
-
+    // 1. 多设备数据云同步接口
+    if (url.pathname === "/api/sync") {
       if (!env.OWN_KV) {
-        return new Response(
-          JSON.stringify({ ok: false, error: '尚未绑定 OWN_KV 存储空间，请检查 wrangler.toml 配置' }),
-          { status: 500, headers }
+        return jsonRes(
+          { ok: false, error: "尚未绑定 OWN_KV 存储空间，请检查 wrangler.toml 配置" },
+          500
         );
       }
-
-      const auth = request.headers.get('Authorization') || '';
-      const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+      const auth = request.headers.get("Authorization") || "";
+      const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
       if (!token || token.length < 8 || token.length > 128) {
-        return new Response(
-          JSON.stringify({ ok: false, error: '令牌无效（长度需为 8~128 位）' }),
-          { status: 401, headers }
-        );
+        return jsonRes({ ok: false, error: "令牌无效（长度需为 8~128 位）" }, 401);
       }
-
-      // 对令牌做 SHA-256 单向哈希作为存储 Key，不同用户严格隔离、互不互通
       const digest = await crypto.subtle.digest(
-        'SHA-256',
-        new TextEncoder().encode('own_private_space_v1:' + token)
+        "SHA-256",
+        new TextEncoder().encode("own_private_space_v1:" + token)
       );
       const hashHex = Array.from(new Uint8Array(digest))
-        .map((b) => b.toString(16).padStart(2, '0'))
-        .join('');
-      const kvKey = 'space_' + hashHex;
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+      const kvKey = "space_" + hashHex;
 
-      if (request.method === 'GET') {
+      if (request.method === "GET") {
         const raw = await env.OWN_KV.get(kvKey);
         if (!raw) {
-          return new Response(
-            JSON.stringify({ ok: true, exists: false, data: null }),
-            { headers }
-          );
+          return jsonRes({ ok: true, exists: false, data: null });
         }
-        return new Response(
-          JSON.stringify({ ok: true, exists: true, data: JSON.parse(raw) }),
-          { headers }
-        );
+        return jsonRes({ ok: true, exists: true, data: JSON.parse(raw) });
       }
 
-      if (request.method === 'POST') {
+      if (request.method === "POST") {
         try {
           const body = await request.json();
-          if (!body || typeof body !== 'object' || !body.data || typeof body.data !== 'object') {
-            return new Response(
-              JSON.stringify({ ok: false, error: '提交数据格式无效' }),
-              { status: 400, headers }
-            );
+          if (!body || typeof body !== "object" || !body.data || typeof body.data !== "object") {
+            return jsonRes({ ok: false, error: "提交数据格式无效" }, 400);
           }
+          const d = body.data;
           const payload = {
-            items: Array.isArray(body.data.items) ? body.data.items : [],
-            clothes: Array.isArray(body.data.clothes) ? body.data.clothes : [],
-            outfits: Array.isArray(body.data.outfits) ? body.data.outfits : [],
-            categories:
-              body.data.categories && typeof body.data.categories === 'object'
-                ? body.data.categories
-                : null,
-            locations:
-              body.data.locations && typeof body.data.locations === 'object'
-                ? body.data.locations
-                : null,
-            updatedAt: Number(body.data.updatedAt) || Date.now()
+            items: Array.isArray(d.items) ? d.items : [],
+            clothes: Array.isArray(d.clothes) ? d.clothes : [],
+            outfits: Array.isArray(d.outfits) ? d.outfits : [],
+            packingLists: Array.isArray(d.packingLists) ? d.packingLists : [],
+            tasks: Array.isArray(d.tasks) ? d.tasks : [],
+            externalEvents: Array.isArray(d.externalEvents) ? d.externalEvents : [],
+            dailyReminders: Array.isArray(d.dailyReminders) ? d.dailyReminders : [],
+            todoSettings: d.todoSettings && typeof d.todoSettings === "object" ? d.todoSettings : null,
+            categories: d.categories && typeof d.categories === "object" ? d.categories : null,
+            scenarios: d.scenarios && typeof d.scenarios === "object" ? d.scenarios : null,
+            locations: d.locations && typeof d.locations === "object" ? d.locations : null,
+            updatedAt: Number(d.updatedAt) || Date.now()
           };
           await env.OWN_KV.put(kvKey, JSON.stringify(payload));
-          return new Response(
-            JSON.stringify({ ok: true, updatedAt: payload.updatedAt }),
-            { headers }
-          );
+          return jsonRes({ ok: true, updatedAt: payload.updatedAt });
         } catch (err) {
-          return new Response(
-            JSON.stringify({ ok: false, error: '保存失败：' + (err.message || '未知错误') }),
-            { status: 500, headers }
-          );
+          return jsonRes({ ok: false, error: "保存失败：" + (err.message || "未知错误") }, 500);
         }
       }
-
-      return new Response(
-        JSON.stringify({ ok: false, error: '不支持的请求方法' }),
-        { status: 405, headers }
-      );
+      return jsonRes({ ok: false, error: "不支持的请求方法" }, 405);
     }
 
-    // 返回静态网页
+    // 2. 课程表图片 AI 识别接口（Cloudflare Workers AI）
+    if (url.pathname === "/api/parse-timetable") {
+      if (request.method !== "POST") {
+        return jsonRes({ ok: false, error: "仅支持 POST 请求" }, 405);
+      }
+      if (!env.AI) {
+        return jsonRes(
+          { ok: false, error: "尚未绑定 Workers AI（请确认 wrangler.toml 已添加 [ai] binding = \"AI\" 并完成部署）" },
+          500
+        );
+      }
+      // 基础防跨站滥用：仅允许同源页面或携带有效令牌的请求
+      const origin = request.headers.get("Origin") || "";
+      const auth = request.headers.get("Authorization") || "";
+      const hasToken = auth.startsWith("Bearer ") && auth.slice(7).trim().length >= 8;
+      if (origin && origin !== url.origin && !hasToken) {
+        return jsonRes({ ok: false, error: "拒绝跨站调用识图接口" }, 403);
+      }
+
+      try {
+        const body = await request.json();
+        const image = String((body && body.image) || "").trim();
+        if (!/^data:image\/(jpeg|jpg|png|webp);base64,[a-zA-Z0-9+/=]+$/.test(image)) {
+          return jsonRes({ ok: false, error: "请上传有效的 JPG / PNG / WebP 课程表图片" }, 400);
+        }
+        if (image.length > 4.5 * 1024 * 1024) {
+          return jsonRes({ ok: false, error: "图片过大，请压缩后再试" }, 413);
+        }
+
+        const promptText = [
+          "你是一个精准的中文高校课程表识别助手。请仔细识别图片中的每一门课程，只输出一个严格的 JSON 数组，不要输出任何解释或多余文字。",
+          "数组中每个对象的字段格式如下：",
+          "{",
+          '  "name": "课程名称",',
+          '  "day": 1,              // 星期几：1=周一, 2=周二, 3=周三, 4=周四, 5=周五, 6=周六, 7=周日',
+          '  "startPeriod": 1,      // 开始节次（数字，如第1-2节填1；若图片只标具体时间可填0）',
+          '  "endPeriod": 2,        // 结束节次（数字，如第1-2节填2；若无填0）',
+          '  "startTime": "",       // 若图片明确标有开始时间则填 HH:MM（如 08:00），否则留空字符串 ""',
+          '  "endTime": "",         // 若图片明确标有结束时间则填 HH:MM（如 09:40），否则留空字符串 ""',
+          '  "location": "教A-201", // 教室/地点，无则留空',
+          '  "teacher": "张老师",   // 任课教师，无则留空',
+          '  "weekStart": 1,        // 起始周（默认1）',
+          '  "weekEnd": 16,         // 结束周（默认16）',
+          '  "weekType": "all"      // "all"=每周, "odd"=单周, "even"=双周',
+          "}",
+          "请务必准确对应横向的星期列与纵向的节次行，同一门课在不同天出现时拆成多条记录。"
+        ].join("\n");
+
+        const modelsToTry = [
+          "@cf/mistralai/mistral-small-3.1-24b-instruct",
+          "@cf/meta/llama-3.2-11b-vision-instruct"
+        ];
+
+        let lastErr = null;
+        let usedModel = "";
+        let rawReply = "";
+
+        for (const modelName of modelsToTry) {
+          try {
+            const aiRes = await env.AI.run(modelName, {
+              messages: [
+                {
+                  role: "user",
+                  content: [
+                    { type: "text", text: promptText },
+                    { type: "image_url", image_url: { url: image } }
+                  ]
+                }
+              ],
+              max_tokens: 4096,
+              temperature: 0.1
+            });
+            rawReply =
+              (aiRes && typeof aiRes.response === "string" && aiRes.response) ||
+              (aiRes && aiRes.choices && aiRes.choices[0] && aiRes.choices[0].message && aiRes.choices[0].message.content) ||
+              "";
+            if (rawReply) {
+              usedModel = modelName;
+              break;
+            }
+          } catch (mErr) {
+            lastErr = mErr;
+          }
+        }
+
+        if (!rawReply) {
+          return jsonRes(
+            { ok: false, error: "AI 识别调用失败：" + ((lastErr && lastErr.message) || "请稍后重试或使用粘贴 JSON 方式") },
+            502
+          );
+        }
+
+        let arr = [];
+        try {
+          arr = extractJsonArray(rawReply);
+        } catch (parseErr) {
+          return jsonRes(
+            { ok: false, error: "AI 返回内容无法解析为课表 JSON，建议换更清晰截图或使用粘贴 JSON 兜底", raw: rawReply.slice(0, 600) },
+            422
+          );
+        }
+
+        const courses = arr.map(normalizeParsedCourse).filter(Boolean);
+        return jsonRes({ ok: true, model: usedModel, courses });
+      } catch (err) {
+        return jsonRes({ ok: false, error: "识别失败：" + (err.message || "未知错误") }, 500);
+      }
+    }
+
     if (env.ASSETS) {
       return env.ASSETS.fetch(request);
     }
-    return new Response('Assets binding missing', { status: 500 });
+    return new Response("Assets binding missing", { status: 500 });
   }
 };
