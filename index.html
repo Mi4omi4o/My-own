@@ -1490,21 +1490,21 @@
     }
     .tt-course-block {
       border-radius: 11px;
-      padding: 5px 4px;
-      color: #FFFFFF;
+      padding: 5px 5px;
       font-size: 10.5px;
-      line-height: 1.25;
+      line-height: 1.28;
       overflow: hidden;
       cursor: pointer;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.16);
+      border: 1px solid rgba(0, 0, 0, 0.06);
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.05);
       transition: transform 0.14s ease, filter 0.14s ease;
       z-index: 2;
     }
     .tt-course-block:hover {
-      filter: brightness(1.07);
+      filter: brightness(0.97);
       transform: scale(1.01);
     }
     .tt-course-name {
@@ -1517,7 +1517,7 @@
     }
     .tt-course-loc {
       font-size: 9.5px;
-      opacity: 0.92;
+      opacity: 0.85;
       word-break: break-all;
       margin-top: 2px;
     }
@@ -1525,9 +1525,8 @@
       display: inline-block;
       align-self: flex-start;
       margin-top: 3px;
-      padding: 1px 4px;
-      border-radius: 4px;
-      background: rgba(255, 255, 255, 0.24);
+      padding: 1px 5px;
+      border-radius: 5px;
       font-size: 9px;
       font-weight: 700;
     }
@@ -8447,20 +8446,35 @@
 
     /* ==================== 图片导入课程表（Workers AI + JSON 兜底） ==================== */
     var TIMETABLE_PALETTE = [
-      '#E2738B', // 珊瑚粉
-      '#68A4E6', // 雾天蓝
-      '#58BFAE', // 鼠尾草青
-      '#A890E8', // 薰衣草紫
-      '#E28A62', // 暖杏橘
-      '#D9B05B', // 姜黄
-      '#D97BA2', // 玫瑰粉
-      '#6E9ED9'  // 晴空蓝
+      { name: '雾霭蓝', bg: '#E3F2FD', fg: '#1565C0' },
+      { name: '薄荷绿', bg: '#E8F5E9', fg: '#2E7D32' },
+      { name: '樱花粉', bg: '#FCE4EC', fg: '#C2185B' },
+      { name: '香芋紫', bg: '#F3E5F5', fg: '#7B1FA2' },
+      { name: '奶油黄', bg: '#FFFDE7', fg: '#F57F17' },
+      { name: '蜜桃橘', bg: '#FFF3E0', fg: '#E65100' },
+      { name: '海盐青', bg: '#E0F7FA', fg: '#00838F' },
+      { name: '燕麦奶', bg: '#EFEBE9', fg: '#4E342E' },
+      { name: '豆沙粉', bg: '#FBE9E7', fg: '#BF360C' },
+      { name: '鼠尾草绿', bg: '#F1F8E9', fg: '#558B2F' }
     ];
 
-    function getTimetableColor(name) {
-      var s = String(name || '');
+    function buildTimetableColorMap(allCourses) {
+      var map = {};
+      var idx = 0;
+      (allCourses || []).forEach(function (c) {
+        var key = String((c && c.name) || '').trim();
+        if (!key || map[key]) return;
+        map[key] = TIMETABLE_PALETTE[idx % TIMETABLE_PALETTE.length];
+        idx++;
+      });
+      return map;
+    }
+
+    function getTimetableColor(name, colorMap) {
+      var key = String(name || '').trim();
+      if (colorMap && colorMap[key]) return colorMap[key];
       var h = 0;
-      for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+      for (var i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
       return TIMETABLE_PALETTE[h % TIMETABLE_PALETTE.length];
     }
 
@@ -8676,14 +8690,18 @@
         }
       }
 
+      var colorMap = buildTimetableColorMap(tt.courses);
       activeCourses.forEach(function (c) {
         var sp = Math.max(1, Math.min(totalPeriods, Number(c.startPeriod) || guessPeriodFromTime(c.startTime, tt.bells, false)));
         var ep = Math.max(sp, Math.min(totalPeriods, Number(c.endPeriod) || guessPeriodFromTime(c.endTime, tt.bells, true)));
         var span = ep - sp + 1;
-        var col = getTimetableColor(c.name);
-        var wkBadge = c.weekType === 'odd' ? '<span class="tt-week-badge">单周</span>' : (c.weekType === 'even' ? '<span class="tt-week-badge">双周</span>' : '');
+        var pal = getTimetableColor(c.name, colorMap);
+        var badgeStyle = 'background:' + pal.fg + '1A;color:' + pal.fg + ';';
+        var wkBadge = c.weekType === 'odd'
+          ? '<span class="tt-week-badge" style="' + badgeStyle + '">单周</span>'
+          : (c.weekType === 'even' ? '<span class="tt-week-badge" style="' + badgeStyle + '">双周</span>' : '');
         cellsHtml +=
-          '<div class="tt-course-block" style="grid-column:' + ((Number(c.day) || 1) + 1) + ';grid-row:' + sp + ' / span ' + span + ';background:' + col + ';" onclick="openTimetableCourseModal(\'' + encArg(c.id) + '\')">' +
+          '<div class="tt-course-block" style="grid-column:' + ((Number(c.day) || 1) + 1) + ';grid-row:' + sp + ' / span ' + span + ';background:' + pal.bg + ';color:' + pal.fg + ';border-color:' + pal.fg + '26;" onclick="openTimetableCourseModal(\'' + encArg(c.id) + '\')">' +
             '<div>' +
               '<div class="tt-course-name">' + esc(c.name) + '</div>' +
               (c.location ? '<div class="tt-course-loc">@' + esc(c.location) + '</div>' : '') +
