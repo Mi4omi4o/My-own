@@ -865,6 +865,25 @@
       -webkit-overflow-scrolling: touch;
     }
     .seg-control::-webkit-scrollbar { display: none; }
+    .seg-control.seg-full {
+      display: flex;
+      width: 100%;
+      justify-content: space-between;
+    }
+    .seg-control.seg-full .seg-btn {
+      flex: 1 0 auto;
+      padding: 6px 6px;
+    }
+    @media (min-width: 768px) {
+      .seg-control.seg-full {
+        display: inline-flex;
+        width: auto;
+      }
+      .seg-control.seg-full .seg-btn {
+        flex: 0 0 auto;
+        padding: 6px 12px;
+      }
+    }
     .seg-btn {
       display: inline-flex;
       align-items: center;
@@ -7355,7 +7374,7 @@
       var headerCard =
         '<div id="todo-cal-gesture-zone" class="card" style="display:flex;flex-direction:column;gap:10px;" ontouchstart="window._todoTouchY=event.touches&&event.touches[0]?event.touches[0].clientY:0" ontouchend="var dy=(event.changedTouches&&event.changedTouches[0]?event.changedTouches[0].clientY:0)-(window._todoTouchY||0);if(Math.abs(dy)>42){state.todoView=(dy>0?\'month\':\'board\');renderView();}">' +
           '<div class="todo-toolbar">' +
-            '<div class="seg-control">' +
+            '<div class="seg-control seg-full">' +
               [
                 { id: 'board', label: '四象限' },
                 { id: 'list', label: '列表' },
