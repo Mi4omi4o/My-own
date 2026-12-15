@@ -59,10 +59,17 @@ function normalizeParsedCourse(c) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    const p = url.pathname;
     if (
-      url.pathname === "/worker.js" ||
-      url.pathname === "/wrangler.toml" ||
-      url.pathname === "/wrangler.jsonc"
+      p === "/worker.js" ||
+      p === "/wrangler.toml" ||
+      p === "/wrangler.jsonc" ||
+      p === "/.assetsignore" ||
+      p.startsWith("/.git") ||
+      p.startsWith("/.wrangler") ||
+      p.startsWith("/widget-") ||
+      p.startsWith("/iphone-widget-") ||
+      p.includes(".backup-")
     ) {
       return new Response("Not Found", { status: 404 });
     }
@@ -112,6 +119,7 @@ export default {
             tasks: Array.isArray(d.tasks) ? d.tasks : [],
             externalEvents: Array.isArray(d.externalEvents) ? d.externalEvents : [],
             dailyReminders: Array.isArray(d.dailyReminders) ? d.dailyReminders : [],
+            focusLogs: Array.isArray(d.focusLogs) ? d.focusLogs.slice(0, 500) : [],
             todoSettings: d.todoSettings && typeof d.todoSettings === "object" ? d.todoSettings : null,
             categories: d.categories && typeof d.categories === "object" ? d.categories : null,
             scenarios: d.scenarios && typeof d.scenarios === "object" ? d.scenarios : null,
@@ -249,12 +257,31 @@ export default {
         mainCat: String((c && c.mainCat) || "")
       }));
 
+      const nowHHMM = `${pad(nowCst.getUTCHours())}:${pad(nowCst.getUTCMinutes())}`;
+      const extEvents = Array.isArray(d.externalEvents) ? d.externalEvents : [];
+      const todayClasses = extEvents
+        .filter((ev) => ev && ev.date === today && ev.calendarName === "课程表")
+        .sort((a, b) => (a.startTime || "99:99").localeCompare(b.startTime || "99:99"));
+      const nextClass =
+        todayClasses.find((ev) => !ev.endTime || ev.endTime >= nowHHMM) ||
+        todayClasses[0] ||
+        null;
+
+      const focusLogs = Array.isArray(d.focusLogs) ? d.focusLogs : [];
+      const todayFocusMin = focusLogs
+        .filter((f) => f && f.date === today)
+        .reduce((a, f) => a + (Number(f.minutes) || 0), 0);
+
       return jsonRes({
         ok: true,
         today,
         remainCount,
         doneCount,
         nextUp: openList[0] || null,
+        nextClass: nextClass
+          ? { title: String(nextClass.title || "").slice(0, 36), startTime: nextClass.startTime || "", endTime: nextClass.endTime || "" }
+          : null,
+        todayFocusMin: Math.round(todayFocusMin),
         topTasks: openList.slice(0, 6),
         quadrants,
         lowItems,

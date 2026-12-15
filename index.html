@@ -4,6 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#131210" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="own" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' rx='42' fill='%23141311'/%3E%3Ccircle cx='90' cy='90' r='58' fill='none' stroke='%23D97757' stroke-width='3' stroke-dasharray='6 8' opacity='0.8'/%3E%3Ccircle cx='90' cy='90' r='44' fill='%23EFE9DD'/%3E%3Ctext x='90' y='108' text-anchor='middle' font-family='-apple-system,sans-serif' font-size='54' font-weight='800' fill='%23141311'%3Eo%3C/text%3E%3C/svg%3E" />
+  <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' rx='42' fill='%23141311'/%3E%3Ccircle cx='90' cy='90' r='58' fill='none' stroke='%23D97757' stroke-width='3' stroke-dasharray='6 8' opacity='0.8'/%3E%3Ccircle cx='90' cy='90' r='44' fill='%23EFE9DD'/%3E%3Ctext x='90' y='108' text-anchor='middle' font-family='-apple-system,sans-serif' font-size='54' font-weight='800' fill='%23141311'%3Eo%3C/text%3E%3C/svg%3E" />
   <title>own</title>
   <style>
     :root {
@@ -2114,7 +2119,7 @@
       if (!raw) {
         return {
           items: [], clothes: [], outfits: [], packingLists: [],
-          tasks: [], externalEvents: [], dailyReminders: [], todoSettings: normalizeTodoSettings(null),
+          tasks: [], externalEvents: [], dailyReminders: [], focusLogs: [], todoSettings: normalizeTodoSettings(null),
           categories: null, locations: null, scenarios: null, updatedAt: 0
         };
       }
@@ -2164,6 +2169,7 @@
         tasks: tasksList,
         externalEvents: extList,
         dailyReminders: remList,
+        focusLogs: Array.isArray(obj.focusLogs) ? obj.focusLogs.slice(0, 500) : [],
         todoSettings: normalizeTodoSettings(obj.todoSettings),
         categories: obj.categories && typeof obj.categories === 'object' ? obj.categories : null,
         locations: obj.locations && typeof obj.locations === 'object' ? normalizeLocationTree(obj.locations) : null,
@@ -2402,6 +2408,7 @@
           tasks: store.tasks || [],
           externalEvents: store.externalEvents || [],
           dailyReminders: store.dailyReminders || [],
+          focusLogs: store.focusLogs || [],
           todoSettings: store.todoSettings || normalizeTodoSettings(null),
           categories: state.categories,
           scenarios: state.scenarios,
@@ -6362,6 +6369,7 @@
         tasks: store.tasks || [],
         externalEvents: store.externalEvents || [],
         dailyReminders: store.dailyReminders || [],
+        focusLogs: store.focusLogs || [],
         todoSettings: store.todoSettings || normalizeTodoSettings(null),
         categories: state.categories,
         scenarios: state.scenarios,
@@ -6434,6 +6442,7 @@
           if (Array.isArray(parsed.tasks)) store.tasks = parsed.tasks.map(normalizeTask).filter(Boolean);
           if (Array.isArray(parsed.externalEvents)) store.externalEvents = parsed.externalEvents.map(normalizeExternalEvent).filter(Boolean);
           if (Array.isArray(parsed.dailyReminders)) store.dailyReminders = parsed.dailyReminders.map(normalizeDailyReminder).filter(Boolean);
+          if (Array.isArray(parsed.focusLogs)) store.focusLogs = parsed.focusLogs.slice(0, 500);
           if (parsed.todoSettings && typeof parsed.todoSettings === 'object') store.todoSettings = normalizeTodoSettings(parsed.todoSettings);
           if (parsed.categories && typeof parsed.categories === 'object') {
             state.categories = parsed.categories;
@@ -6510,6 +6519,7 @@
       if (!Array.isArray(store.tasks)) store.tasks = [];
       if (!Array.isArray(store.externalEvents)) store.externalEvents = [];
       if (!Array.isArray(store.dailyReminders)) store.dailyReminders = [];
+      if (!Array.isArray(store.focusLogs)) store.focusLogs = [];
       if (!store.todoSettings || typeof store.todoSettings !== 'object') {
         store.todoSettings = normalizeTodoSettings(null);
       }
@@ -7834,7 +7844,34 @@
       renderFocusUiSync();
     }
 
+    function recordFocusSession(minutes, mode, taskTitle) {
+      var mins = Math.max(1, Math.round(Number(minutes) || 0));
+      if (!mins) return;
+      ensureTodoStore();
+      store.focusLogs.unshift({
+        id: 'fl_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+        date: getTodayDateStr(),
+        minutes: mins,
+        mode: mode || 'pomodoro',
+        taskTitle: String(taskTitle || '').trim(),
+        completedAt: Date.now()
+      });
+      if (store.focusLogs.length > 500) store.focusLogs = store.focusLogs.slice(0, 500);
+      saveAll();
+    }
+
+    function delFocusLog(encId) {
+      var id = decodeURIComponent(encId || '');
+      ensureTodoStore();
+      store.focusLogs = store.focusLogs.filter(function (x) { return x && x.id !== id; });
+      saveAll();
+      if (state.tab === 'todo' && state.todoView === 'focus') renderTodoContentOnly();
+    }
+
     function stopFocusTimer(silent) {
+      if (!silent && focusState.mode === 'stopwatch' && focusState.elapsedSec >= 60) {
+        recordFocusSession(Math.round(focusState.elapsedSec / 60), 'stopwatch', focusState.taskTitle);
+      }
       focusState.running = false;
       focusState.startedOnce = false;
       focusState.immersive = false;
@@ -7872,6 +7909,7 @@
         if (focusState.mode === 'pomodoro') {
           if (focusState.phase === 'focus') {
             focusState.completedPomos += 1;
+            recordFocusSession(cfg.pomodoroMin, 'pomodoro', focusState.taskTitle);
             var isLong = (focusState.completedPomos % cfg.longBreakInterval) === 0;
             focusState.phase = isLong ? 'longBreak' : 'shortBreak';
             focusState.totalSec = (isLong ? cfg.longBreakMin : cfg.shortBreakMin) * 60;
@@ -7892,6 +7930,7 @@
           }
         } else {
           focusState.running = false;
+          recordFocusSession(focusState.countdownMin, 'countdown', focusState.taskTitle);
           if (focusState.timerHandle) {
             clearInterval(focusState.timerHandle);
             focusState.timerHandle = null;
@@ -7959,7 +7998,53 @@
           '<button type="button" class="btn-light" onclick="stopFocusTimer()">重置</button>' +
           '<button type="button" class="btn-light" onclick="focusState.immersive=true;renderFocusUiSync();">' + uiIcon('maximize', 14) + ' 沉浸模式</button>' +
         '</div>' +
-        '<div style="font-size:12px;color:var(--text-muted);text-align:center;">番茄 ' + cfg.pomodoroMin + '分 · 短休 ' + cfg.shortBreakMin + '分 · 长休 ' + cfg.longBreakMin + '分（每' + cfg.longBreakInterval + '轮）· 已完成 ' + focusState.completedPomos + ' 轮</div>' +
+        '<div style="font-size:12px;color:var(--text-muted);text-align:center;">番茄 ' + cfg.pomodoroMin + '分 · 短休 ' + cfg.shortBreakMin + '分 · 长休 ' + cfg.longBreakMin + '分（每' + cfg.longBreakInterval + '轮）· 本次已完成 ' + focusState.completedPomos + ' 轮</div>' +
+      '</div>' + renderFocusReviewHtml();
+    }
+
+    function renderFocusReviewHtml() {
+      ensureTodoStore();
+      var logs = store.focusLogs || [];
+      var today = getTodayDateStr();
+      var wkSet = {};
+      getWeekDatesOf(today).forEach(function (d) { wkSet[d] = true; });
+      var todayMin = 0, weekMin = 0;
+      logs.forEach(function (l) {
+        if (!l) return;
+        var m = Number(l.minutes) || 0;
+        if (l.date === today) todayMin += m;
+        if (wkSet[l.date]) weekMin += m;
+      });
+      var modeMap = { pomodoro: '番茄钟', stopwatch: '正计时', countdown: '倒计时' };
+      return '<div class="card" style="display:flex;flex-direction:column;gap:10px;">' +
+        '<div style="font-weight:700;font-size:14px;">专注复盘</div>' +
+        '<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;">' +
+          '<div style="padding:10px;border-radius:14px;background:var(--glass-sub);border:1px solid var(--border-subtle);text-align:center;">' +
+            '<div style="font-size:11px;color:var(--text-muted);">今日专注</div>' +
+            '<div style="font-size:20px;font-weight:800;color:var(--accent-text);margin-top:2px;">' + todayMin + '<span style="font-size:11px;font-weight:500;color:var(--text-muted);"> 分</span></div>' +
+          '</div>' +
+          '<div style="padding:10px;border-radius:14px;background:var(--glass-sub);border:1px solid var(--border-subtle);text-align:center;">' +
+            '<div style="font-size:11px;color:var(--text-muted);">本周累计</div>' +
+            '<div style="font-size:20px;font-weight:800;margin-top:2px;">' + weekMin + '<span style="font-size:11px;font-weight:500;color:var(--text-muted);"> 分</span></div>' +
+          '</div>' +
+          '<div style="padding:10px;border-radius:14px;background:var(--glass-sub);border:1px solid var(--border-subtle);text-align:center;">' +
+            '<div style="font-size:11px;color:var(--text-muted);">累计记录</div>' +
+            '<div style="font-size:20px;font-weight:800;margin-top:2px;">' + logs.length + '<span style="font-size:11px;font-weight:500;color:var(--text-muted);"> 次</span></div>' +
+          '</div>' +
+        '</div>' +
+        (logs.length === 0
+          ? '<div style="font-size:12px;color:var(--text-muted);text-align:center;padding:8px;">完成一轮番茄/倒计时，或正计时满 1 分钟后重置，将自动记入云端复盘</div>'
+          : '<div style="display:flex;flex-direction:column;gap:6px;max-height:200px;overflow-y:auto;">' +
+              logs.slice(0, 20).map(function (l) {
+                return '<div class="task-row" style="padding:7px 10px;align-items:center;">' +
+                  '<div style="flex:1;min-width:0;">' +
+                    '<div style="font-size:12px;font-weight:600;">' + esc(l.taskTitle || '自由专注') + ' · <span style="color:var(--accent-text);">' + l.minutes + ' 分钟</span></div>' +
+                    '<div style="font-size:11px;color:var(--text-muted);">' + esc(l.date) + ' · ' + esc(modeMap[l.mode] || l.mode) + '</div>' +
+                  '</div>' +
+                  '<button type="button" class="btn-xs" style="color:var(--danger);" onclick="delFocusLog(\'' + encArg(l.id) + '\')">删除</button>' +
+                '</div>';
+              }).join('') +
+            '</div>') +
       '</div>';
     }
 
@@ -8862,7 +8947,22 @@
       }
     });
 
+    function applyUrlTabParams() {
+      try {
+        var sp = new URLSearchParams(window.location.search || '');
+        var tab = sp.get('tab');
+        if (tab && ['dashboard', 'todo', 'inventory', 'wardrobe', 'stylist', 'more'].indexOf(tab) >= 0) {
+          state.tab = tab;
+        }
+        var view = sp.get('view');
+        if (view && ['board', 'list', 'day', 'week', 'month', 'focus'].indexOf(view) >= 0) {
+          state.todoView = view;
+        }
+      } catch (e) {}
+    }
+
     applyTheme();
+    applyUrlTabParams();
     applyAutoPostponeIfNeeded();
     renderNav();
     renderScenarioBar();

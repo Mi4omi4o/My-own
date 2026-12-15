@@ -1,0 +1,12 @@
+.git
+.git/**
+.wrangler
+.wrangler/**
+worker.js
+wrangler.toml
+wrangler.jsonc
+widget-*.js
+iphone-widget-*.js
+*.backup-*.html
+backups
+backups/**
