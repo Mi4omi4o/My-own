@@ -260,9 +260,60 @@ export default {
 
       const nowHHMM = `${pad(nowCst.getUTCHours())}:${pad(nowCst.getUTCMinutes())}`;
       const extEvents = Array.isArray(d.externalEvents) ? d.externalEvents : [];
-      const todayClasses = extEvents
-        .filter((ev) => ev && ev.date === today && ev.calendarName === "课程表")
-        .sort((a, b) => (a.startTime || "99:99").localeCompare(b.startTime || "99:99"));
+      const tomorrowObj = new Date(targetDateObj.getTime() + 86400000);
+      const tomorrowStr = `${tomorrowObj.getUTCFullYear()}-${pad(tomorrowObj.getUTCMonth() + 1)}-${pad(tomorrowObj.getUTCDate())}`;
+
+      const getClassesForDate = (dateStr, dateObjUtc) => {
+        const tt = d.timetable && typeof d.timetable === "object" ? d.timetable : null;
+        if (tt && Array.isArray(tt.courses) && tt.courses.length > 0 && tt.termStart) {
+          const [sy, sm, sd] = String(tt.termStart).split("-").map(Number);
+          const startUtc = new Date(Date.UTC(sy, sm - 1, sd));
+          const startDow = startUtc.getUTCDay();
+          const diffMon = startDow === 0 ? -6 : 1 - startDow;
+          const baseMonMs = startUtc.getTime() + diffMon * 86400000;
+          const wkNum = Math.floor((dateObjUtc.getTime() - baseMonMs) / (7 * 86400000)) + 1;
+          const dow1to7 = dateObjUtc.getUTCDay() === 0 ? 7 : dateObjUtc.getUTCDay();
+          const list = tt.courses
+            .filter((c) => {
+              if (!c || Number(c.day) !== dow1to7) return false;
+              const ws = Number(c.weekStart) || 1;
+              const we = Number(c.weekEnd) || 16;
+              if (wkNum < ws || wkNum > we) return false;
+              if (c.weekType === "odd" && wkNum % 2 === 0) return false;
+              if (c.weekType === "even" && wkNum % 2 === 1) return false;
+              return true;
+            })
+            .sort((a, b) => (Number(a.startPeriod) || 0) - (Number(b.startPeriod) || 0) || (a.startTime || "99:99").localeCompare(b.startTime || "99:99"))
+            .map((c) => ({
+              title: String(c.name || "").slice(0, 28),
+              startPeriod: Number(c.startPeriod) || 0,
+              endPeriod: Number(c.endPeriod) || 0,
+              startTime: c.startTime || "",
+              endTime: c.endTime || "",
+              location: String(c.location || "").slice(0, 24),
+              weekType: c.weekType || "all"
+            }));
+          return { weekNum: Math.max(1, wkNum), list };
+        }
+        const fallbackList = extEvents
+          .filter((ev) => ev && ev.date === dateStr && ev.calendarName === "课程表")
+          .sort((a, b) => (a.startTime || "99:99").localeCompare(b.startTime || "99:99"))
+          .map((ev) => ({
+            title: String(ev.title || "").slice(0, 32),
+            startPeriod: 0,
+            endPeriod: 0,
+            startTime: ev.startTime || "",
+            endTime: ev.endTime || "",
+            location: "",
+            weekType: "all"
+          }));
+        return { weekNum: 1, list: fallbackList };
+      };
+
+      const todayClassInfo = getClassesForDate(today, targetDateObj);
+      const tomorrowClassInfo = getClassesForDate(tomorrowStr, tomorrowObj);
+      const todayClasses = todayClassInfo.list;
+      const tomorrowClasses = tomorrowClassInfo.list;
       const nextClass =
         todayClasses.find((ev) => !ev.endTime || ev.endTime >= nowHHMM) ||
         todayClasses[0] ||
@@ -280,8 +331,11 @@ export default {
         doneCount,
         nextUp: openList[0] || null,
         nextClass: nextClass
-          ? { title: String(nextClass.title || "").slice(0, 36), startTime: nextClass.startTime || "", endTime: nextClass.endTime || "" }
+          ? { title: String(nextClass.title || "").slice(0, 36), startTime: nextClass.startTime || "", endTime: nextClass.endTime || "", location: nextClass.location || "" }
           : null,
+        timetableWeek: todayClassInfo.weekNum,
+        todayClasses,
+        tomorrowClasses,
         todayFocusMin: Math.round(todayFocusMin),
         topTasks: openList.slice(0, 6),
         quadrants,
