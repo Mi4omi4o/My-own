@@ -998,34 +998,33 @@
       gap: 2px;
       padding: 7px 4px;
       border-radius: 14px;
-      border: 1px solid var(--border-subtle);
-      background: var(--glass-sub);
+      border: 1px solid transparent;
+      background: transparent;
       cursor: pointer;
       transition: all 0.16s ease;
       position: relative;
     }
     .week-day-pill:hover {
-      background: var(--glass-card-hover);
-      border-color: var(--border-strong);
+      background: var(--glass-sub);
     }
     .week-day-pill.selected {
       background: var(--glass-active-bg);
       color: var(--glass-active-text);
       border-color: transparent;
-      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.16);
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.18);
     }
     .week-day-pill.is-today:not(.selected) {
       border-color: var(--accent);
-      box-shadow: inset 0 0 0 1px var(--accent);
+      color: var(--accent-text);
     }
     .week-day-dot {
-      width: 5px;
-      height: 5px;
+      width: 4px;
+      height: 4px;
       border-radius: 50%;
       background: var(--accent);
       margin-top: 1px;
     }
-    .week-day-pill.selected .week-day-dot { background: #FFFFFF; }
+    .week-day-pill.selected .week-day-dot { background: var(--glass-active-text); }
     .week-collapse-bar {
       display: flex;
       align-items: center;
@@ -1048,14 +1047,11 @@
       width: 52px;
     }
 
-    /* 四象限看板 */
+    /* 四象限看板（手机竖屏与宽屏均保持 2×2 便当盒布局） */
     .quad-grid {
       display: grid;
-      grid-template-columns: 1fr;
-      gap: 12px;
-    }
-    @media (min-width: 768px) {
-      .quad-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
     }
     .quad-card {
       background: var(--glass-card);
@@ -1063,31 +1059,75 @@
       -webkit-backdrop-filter: var(--blur-card);
       border: 1px solid var(--border-glass);
       border-radius: 20px;
-      padding: 13px;
-      box-shadow: var(--shadow-glass), var(--specular-top);
+      padding: 12px 11px;
+      box-shadow: var(--shadow-glass);
       display: flex;
       flex-direction: column;
       gap: 8px;
-      min-height: 185px;
+      min-height: 162px;
+      min-width: 0;
       transition: border-color 0.16s ease, box-shadow 0.16s ease;
     }
     .quad-card.drag-over {
       border-color: var(--accent);
-      box-shadow: 0 0 0 3px var(--ring), var(--shadow-glass);
+      box-shadow: 0 0 0 2px var(--ring), var(--shadow-glass);
     }
     .quad-head {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
-      padding-bottom: 6px;
-      border-bottom: 1px solid var(--border-subtle);
+      gap: 4px;
+      padding-bottom: 2px;
+    }
+    .quad-plus-btn {
+      width: 24px;
+      height: 24px;
+      border-radius: 999px;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      padding: 0;
+      transition: background-color 0.14s ease, color 0.14s ease;
+    }
+    .quad-plus-btn:hover {
+      background: var(--glass-sub);
+      color: var(--text-primary);
     }
     .quad-dot {
-      width: 9px;
-      height: 9px;
+      width: 5px;
+      height: 5px;
       border-radius: 50%;
       flex-shrink: 0;
+    }
+    .quad-task-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 7px;
+      padding: 4px 2px;
+      border-radius: 8px;
+      transition: background 0.14s ease, opacity 0.14s ease;
+    }
+    .quad-task-item:hover {
+      background: var(--glass-sub);
+    }
+    .quad-task-item.done {
+      opacity: 0.48;
+    }
+    .quad-task-item.done .task-title {
+      text-decoration: line-through;
+      color: var(--text-muted);
+    }
+    .quad-task-item .task-check {
+      width: 16px;
+      height: 16px;
+      border-radius: 999px;
+      border-width: 1.6px;
+      margin-top: 2px;
     }
     .q-q1 { --q-color: #D96B52; --q-soft: rgba(217, 107, 82, 0.13); }
     .q-q2 { --q-color: #CFA054; --q-soft: rgba(207, 160, 84, 0.13); }
@@ -7322,35 +7362,53 @@
           if (state.todoScope === 'date' && t.date && !isTaskOnDate(t, selDate)) return false;
           return true;
         });
+        function renderQuadCompactItem(t) {
+          var done = isTaskDoneOnDate(t, selDate);
+          var idA = encArg(t.id);
+          var dA = encArg(selDate);
+          var timeTxt = formatTimeSpan(t);
+          var repTxt = getRepeatLabel(t);
+          var subParts = [];
+          if (timeTxt) subParts.push(timeTxt);
+          if (repTxt) subParts.push(repTxt);
+          if (state.todoScope === 'all' && t.date) subParts.push(t.date.slice(5));
+          return '<div class="quad-task-item q-' + esc(t.quadrant) + (done ? ' done' : '') + '" draggable="true" ondragstart="onTaskDragStart(event, \'' + idA + '\')" ondblclick="event.stopPropagation();openTaskForm(\'' + idA + '\')">' +
+            '<button type="button" class="task-check' + (done ? ' checked' : '') + '" aria-label="切换完成" onclick="event.stopPropagation();toggleTaskDone(\'' + idA + '\', decodeURIComponent(\'' + dA + '\'))">' +
+              (done ? uiIcon('check', 10) : '') +
+            '</button>' +
+            '<div style="flex:1;min-width:0;cursor:pointer;" onclick="event.stopPropagation();openTaskForm(\'' + idA + '\')">' +
+              '<div class="task-title" style="font-size:13px;font-weight:500;">' + esc(t.title) + '</div>' +
+              (subParts.length ? '<div style="font-size:10px;color:var(--text-muted);margin-top:1px;">' + esc(subParts.join(' · ')) + '</div>' : '') +
+            '</div>' +
+          '</div>';
+        }
         return '<div class="quad-grid">' +
           TODO_QUADRANTS.map(function (q) {
             var qItems = boardPool.filter(function (t) { return t.quadrant === q.id; });
             return '<div class="quad-card q-' + q.id + '" ondragover="onQuadDragOver(event, this)" ondragleave="onQuadDragLeave(this)" ondrop="onQuadDrop(event, this, \'' + q.id + '\')" ondblclick="openTaskForm(null, { quadrant: \'' + q.id + '\', date: state.todoScope===\'date\' ? state.todoSelectedDate : \'\' })">' +
               '<div class="quad-head">' +
-                '<div style="display:flex;align-items:center;gap:7px;">' +
+                '<div style="display:flex;align-items:center;gap:6px;min-width:0;">' +
                   '<span class="quad-dot" style="background:' + q.color + ';"></span>' +
-                  '<strong style="font-size:14px;">' + esc(q.name) + '</strong>' +
-                  '<span class="tag-pill tag-muted">' + qItems.length + '</span>' +
+                  '<strong style="font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(q.name) + '</strong>' +
                 '</div>' +
-                '<button type="button" class="btn-xs" onclick="event.stopPropagation();openTaskForm(null, { quadrant: \'' + q.id + '\', date: state.todoScope===\'date\' ? state.todoSelectedDate : \'\' })">+ 添加</button>' +
+                '<button type="button" class="quad-plus-btn" aria-label="新建任务" onclick="event.stopPropagation();openTaskForm(null, { quadrant: \'' + q.id + '\', date: state.todoScope===\'date\' ? state.todoSelectedDate : \'\' })">' + uiIcon('plus', 16) + '</button>' +
               '</div>' +
-              '<div style="display:flex;flex-direction:column;gap:6px;flex:1;">' +
-                (qItems.length === 0
-                  ? '<div style="font-size:12px;color:var(--text-muted);padding:16px 6px;text-align:center;">双击空白处快速添加，或将任务拖入此象限</div>'
-                  : qItems.map(function (t) { return renderTaskRowHtml(t, selDate, { showDate: state.todoScope === 'all' || !t.date }); }).join('')) +
+              '<div style="display:flex;flex-direction:column;gap:4px;flex:1;">' +
+                qItems.map(renderQuadCompactItem).join('') +
               '</div>' +
             '</div>';
           }).join('') +
         '</div>' +
-        '<div class="quad-card q-inbox" style="min-height:110px;" ondragover="onQuadDragOver(event, this)" ondragleave="onQuadDragLeave(this)" ondrop="onQuadDrop(event, this, \'inbox\')" ondblclick="openTaskForm(null, { quadrant: \'inbox\', date: \'\' })">' +
+        '<div class="quad-card q-inbox" style="min-height:106px;" ondragover="onQuadDragOver(event, this)" ondragleave="onQuadDragLeave(this)" ondrop="onQuadDrop(event, this, \'inbox\')" ondblclick="openTaskForm(null, { quadrant: \'inbox\', date: \'\' })">' +
           '<div class="quad-head">' +
-            '<div style="display:flex;align-items:center;gap:7px;">' + uiIcon('inbox', 15) + '<strong style="font-size:14px;">待分类（Inbox）</strong><span class="tag-pill tag-muted">' + inboxPool.length + '</span></div>' +
-            '<button type="button" class="btn-xs" onclick="event.stopPropagation();openTaskForm(null, { quadrant: \'inbox\', date: \'\' })">+ 极速收集</button>' +
+            '<div style="display:flex;align-items:center;gap:6px;">' +
+              '<span class="quad-dot" style="background:#8C857B;"></span>' +
+              '<strong style="font-size:13px;font-weight:600;">待分类</strong>' +
+            '</div>' +
+            '<button type="button" class="quad-plus-btn" aria-label="添加到待分类" onclick="event.stopPropagation();openTaskForm(null, { quadrant: \'inbox\', date: \'\' })">' + uiIcon('plus', 16) + '</button>' +
           '</div>' +
-          '<div style="display:flex;flex-direction:column;gap:6px;">' +
-            (inboxPool.length === 0
-              ? '<div style="font-size:12px;color:var(--text-muted);padding:10px;text-align:center;">拿不准优先级的想法先扔这里，随时拖进上方四象限</div>'
-              : inboxPool.map(function (t) { return renderTaskRowHtml(t, selDate, { showDate: true }); }).join('')) +
+          '<div style="display:flex;flex-direction:column;gap:4px;">' +
+            inboxPool.map(renderQuadCompactItem).join('') +
           '</div>' +
         '</div>';
       }
