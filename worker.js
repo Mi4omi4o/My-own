@@ -223,18 +223,20 @@ export default {
       openList.sort((a, b) => (qOrder[a.quadrant] - qOrder[b.quadrant]) || (a.startTime || "99:99").localeCompare(b.startTime || "99:99"));
 
       const items = Array.isArray(d.items) ? d.items : [];
-      const lowItems = items
-        .filter((i) => i && (i.status === "用完" || i.status === "偏低" || Number(i.quantity) <= 0))
-        .slice(0, 5)
+      const lowAll = items
+        .filter((i) => i && (i.status === "用完" || i.status === "偏低" || Number(i.quantity) <= 0));
+      const lowItems = lowAll
+        .slice(0, 6)
         .map((i) => ({ name: i.name, qty: Number(i.quantity) || 0, unit: i.unit || "件", status: i.status || "偏低" }));
 
-      const expiringItems = items
+      const expAll = items
         .filter((i) => {
           if (!i || !i.expiryDate) return false;
           const diff = Math.ceil((new Date(i.expiryDate + "T00:00:00Z").getTime() - targetDateObj.getTime()) / 86400000);
           return diff <= 14;
-        })
-        .slice(0, 5)
+        });
+      const expiringItems = expAll
+        .slice(0, 6)
         .map((i) => ({ name: i.name, expiryDate: i.expiryDate }));
 
       const clothes = Array.isArray(d.clothes) ? d.clothes : [];
@@ -273,6 +275,8 @@ export default {
           const baseMonMs = startUtc.getTime() + diffMon * 86400000;
           const wkNum = Math.floor((dateObjUtc.getTime() - baseMonMs) / (7 * 86400000)) + 1;
           const dow1to7 = dateObjUtc.getUTCDay() === 0 ? 7 : dateObjUtc.getUTCDay();
+          const bells = Array.isArray(tt.bells) ? tt.bells : [];
+          const findBell = (p) => bells.find((b) => Number(b && b.p) === Number(p));
           const list = tt.courses
             .filter((c) => {
               if (!c || Number(c.day) !== dow1to7) return false;
@@ -283,16 +287,22 @@ export default {
               if (c.weekType === "even" && wkNum % 2 === 1) return false;
               return true;
             })
-            .sort((a, b) => (Number(a.startPeriod) || 0) - (Number(b.startPeriod) || 0) || (a.startTime || "99:99").localeCompare(b.startTime || "99:99"))
-            .map((c) => ({
-              title: String(c.name || "").slice(0, 28),
-              startPeriod: Number(c.startPeriod) || 0,
-              endPeriod: Number(c.endPeriod) || 0,
-              startTime: c.startTime || "",
-              endTime: c.endTime || "",
-              location: String(c.location || "").slice(0, 24),
-              weekType: c.weekType || "all"
-            }));
+            .map((c) => {
+              const sp = Number(c.startPeriod) || 0;
+              const ep = Number(c.endPeriod) || sp;
+              const bStart = sp ? findBell(sp) : null;
+              const bEnd = ep ? findBell(ep) : null;
+              return {
+                title: String(c.name || "").slice(0, 28),
+                startPeriod: sp,
+                endPeriod: ep,
+                startTime: c.startTime || (bStart && bStart.s) || "",
+                endTime: c.endTime || (bEnd && bEnd.e) || "",
+                location: String(c.location || "").slice(0, 24),
+                weekType: c.weekType || "all"
+              };
+            })
+            .sort((a, b) => (a.startTime || "99:99").localeCompare(b.startTime || "99:99") || (a.startPeriod - b.startPeriod));
           return { weekNum: Math.max(1, wkNum), list };
         }
         const fallbackList = extEvents
@@ -316,7 +326,6 @@ export default {
       const tomorrowClasses = tomorrowClassInfo.list;
       const nextClass =
         todayClasses.find((ev) => !ev.endTime || ev.endTime >= nowHHMM) ||
-        todayClasses[0] ||
         null;
 
       const focusLogs = Array.isArray(d.focusLogs) ? d.focusLogs : [];
@@ -340,7 +349,9 @@ export default {
         topTasks: openList.slice(0, 6),
         quadrants,
         lowItems,
+        lowTotalCount: lowAll.length,
         expiringItems,
+        expiringTotalCount: expAll.length,
         itemCount: items.length,
         clothCount: clothes.length,
         clothTotalQty,

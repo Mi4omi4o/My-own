@@ -3416,6 +3416,10 @@
     }
 
     function renderView() {
+      try {
+        sessionStorage.setItem('own_last_tab', state.tab || 'dashboard');
+        sessionStorage.setItem('own_last_todo_view', state.todoView || 'month');
+      } catch (e) {}
       var mainEl = document.getElementById('main-view');
       if (!mainEl) return;
       ensureValidScenarioState();
@@ -7396,7 +7400,7 @@
             '</div>' +
           '</div>' +
 
-          (state.todoView !== 'focus' && state.todoView !== 'timetable'
+          (state.todoView !== 'focus' && state.todoView !== 'timetable' && state.todoView !== 'week' && state.todoView !== 'month'
             ? '<div class="todo-toolbar" style="gap:6px;">' +
                 '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">' +
                   '<div class="seg-control">' +
@@ -7686,59 +7690,83 @@
         var miniCells = getMonthGridDates(selDate);
         var wkSet = {};
         wkDates.forEach(function (d) { wkSet[d] = true; });
-        var miniCalHtml =
-          '<div class="card" style="padding:10px;display:flex;flex-direction:column;gap:6px;">' +
-            '<div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;">' +
-              '<strong>' + esc(selDate.slice(0, 7)) + ' 小月历（高亮当前周）</strong>' +
+        var dObjW = parseDateLocal(selDate);
+        var prevMDateW = formatDateLocal(new Date(dObjW.getFullYear(), dObjW.getMonth() - 1, 1, 12));
+        var nextMDateW = formatDateLocal(new Date(dObjW.getFullYear(), dObjW.getMonth() + 1, 1, 12));
+
+        // 按 7 天一行分组，当前选中周的那一行直接在日历中拉长展开
+        var weekRows = [];
+        for (var ri = 0; ri < miniCells.length; ri += 7) {
+          weekRows.push(miniCells.slice(ri, ri + 7));
+        }
+
+        var calCardHtml =
+          '<div class="card" style="padding:10px;display:flex;flex-direction:column;gap:8px;">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">' +
+              '<div style="display:flex;align-items:center;gap:6px;">' +
+                '<button type="button" class="btn-xs" onclick="setTodoDate(\'' + prevMDateW + '\')">‹</button>' +
+                '<strong style="font-size:14px;">' + esc(selDate.slice(0, 7)) + '</strong>' +
+                '<button type="button" class="btn-xs" onclick="setTodoDate(\'' + nextMDateW + '\')">›</button>' +
+                (selDate !== today ? '<button type="button" class="btn-xs" style="color:var(--accent-text);" onclick="setTodoDate(\'' + today + '\')">今天</button>' : '') +
+              '</div>' +
               '<div class="seg-control">' +
-                '<button type="button" class="seg-btn' + (!state.todoWeekTimeMode ? ' active' : '') + '" onclick="state.todoWeekTimeMode=false;renderView();">七天分布</button>' +
-                '<button type="button" class="seg-btn' + (state.todoWeekTimeMode ? ' active' : '') + '" onclick="state.todoWeekTimeMode=true;renderView();">按时间安排</button>' +
+                '<button type="button" class="seg-btn' + (!state.todoWeekTimeMode ? ' active' : '') + '" onclick="state.todoWeekTimeMode=false;renderView();">日历展开</button>' +
+                '<button type="button" class="seg-btn' + (state.todoWeekTimeMode ? ' active' : '') + '" onclick="state.todoWeekTimeMode=true;renderView();">按时间轴</button>' +
               '</div>' +
             '</div>' +
-            '<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:3px;text-align:center;font-size:10px;color:var(--text-muted);">' +
-              ['一', '二', '三', '四', '五', '六', '日'].map(function (w) { return '<div>' + w + '</div>'; }).join('') +
-              miniCells.map(function (c) {
-                var inWk = !!wkSet[c.date];
-                var isT = c.date === today;
-                return '<button type="button" onclick="setTodoDate(\'' + c.date + '\')" style="border:none;border-radius:6px;padding:3px 0;font-size:11px;cursor:pointer;background:' + (inWk ? 'var(--accent-soft)' : 'transparent') + ';color:' + (isT ? 'var(--accent)' : (c.inMonth ? 'var(--text-primary)' : 'var(--text-muted)')) + ';font-weight:' + (isT || inWk ? '700' : '400') + ';opacity:' + (c.inMonth ? '1' : '0.45') + ';">' + c.day + '</button>';
+            '<div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;text-align:center;font-size:10px;color:var(--text-muted);font-weight:600;">' +
+              ['周一', '周二', '周三', '周四', '周五', '周六', '周日'].map(function (w) { return '<div>' + w + '</div>'; }).join('') +
+            '</div>' +
+            '<div style="display:flex;flex-direction:column;gap:4px;">' +
+              weekRows.map(function (rowCells) {
+                var isHighlightRow = rowCells.some(function (c) { return !!wkSet[c.date]; });
+                if (!isHighlightRow || state.todoWeekTimeMode) {
+                  return '<div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;">' +
+                    rowCells.map(function (c) {
+                      var inWk = !!wkSet[c.date];
+                      var isT = c.date === today;
+                      var hasItems = getActiveTasksForDate(c.date, { scope: 'date' }).length + getExternalEventsForDate(c.date).length > 0;
+                      return '<button type="button" onclick="setTodoDate(\'' + c.date + '\')" style="border:1px solid ' + (inWk ? 'var(--accent)' : 'transparent') + ';border-radius:8px;padding:5px 0;font-size:11px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;background:' + (inWk ? 'var(--accent-soft)' : 'transparent') + ';color:' + (isT ? 'var(--accent)' : (c.inMonth ? 'var(--text-primary)' : 'var(--text-muted)')) + ';font-weight:' + (isT || inWk ? '700' : '400') + ';opacity:' + (c.inMonth ? '1' : '0.45') + ';">' +
+                        '<span>' + c.day + '</span>' +
+                        '<span style="width:4px;height:4px;border-radius:50%;background:' + (hasItems ? 'var(--accent)' : 'transparent') + ';"></span>' +
+                      '</button>';
+                    }).join('') +
+                  '</div>';
+                }
+                // 高亮当前周：直接在日历里把这一行拉长展开
+                return '<div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;padding:4px;border-radius:12px;background:var(--accent-soft);border:1px solid var(--accent);">' +
+                  rowCells.map(function (c) {
+                    var wd = c.date;
+                    var isT = wd === today;
+                    var isSel = wd === selDate;
+                    var dTasks = getActiveTasksForDate(wd, { scope: 'date' });
+                    var dExts = getExternalEventsForDate(wd);
+                    return '<div style="background:var(--bg-card);border:1px solid ' + (isT || isSel ? 'var(--accent)' : 'var(--border-subtle)') + ';border-radius:9px;padding:4px 3px;min-height:170px;display:flex;flex-direction:column;gap:3px;min-width:0;">' +
+                      '<div style="display:flex;justify-content:space-between;align-items:center;padding-bottom:3px;border-bottom:1px solid var(--border-subtle);">' +
+                        '<button type="button" onclick="state.todoSelectedDate=\'' + wd + '\';state.todoView=\'day\';renderView();" style="border:none;background:none;padding:0;cursor:pointer;font-size:11px;font-weight:800;color:' + (isT ? 'var(--accent)' : 'var(--text-primary)') + ';" title="点击进入当日视图">' + c.day + (isT ? '·今' : '') + '</button>' +
+                        '<button type="button" onclick="openTaskForm(null, { date: \'' + wd + '\' })" style="border:none;background:none;padding:0 2px;cursor:pointer;font-size:12px;line-height:1;color:var(--text-muted);" title="当日新建">+</button>' +
+                      '</div>' +
+                      dExts.map(function (ev) {
+                        return '<div class="month-mini-task" onclick="state.todoSelectedDate=\'' + wd + '\';state.todoView=\'day\';renderView();" style="cursor:pointer;border-left-color:#8B5CF6;background:rgba(139,92,246,0.14);">' + esc(ev.title) + '</div>';
+                      }).join('') +
+                      dTasks.map(function (t) {
+                        var done = isTaskDoneOnDate(t, wd);
+                        return '<div class="month-mini-task q-' + esc(t.quadrant) + '" onclick="openTaskForm(\'' + encArg(t.id) + '\')" style="cursor:pointer;' + (done ? 'opacity:0.45;text-decoration:line-through;' : '') + '">' + esc(t.title) + '</div>';
+                      }).join('') +
+                      (dExts.length === 0 && dTasks.length === 0 ? '<div style="font-size:10px;color:var(--text-muted);text-align:center;margin-top:8px;opacity:0.5;">—</div>' : '') +
+                    '</div>';
+                  }).join('') +
+                '</div>';
               }).join('') +
             '</div>' +
           '</div>';
 
         if (!state.todoWeekTimeMode) {
-          return miniCalHtml +
-            '<div class="week-cols-grid">' +
-              wkDates.map(function (wd) {
-                var dObj = parseDateLocal(wd);
-                var dTasks = getActiveTasksForDate(wd, { scope: 'date' });
-                var dExts = getExternalEventsForDate(wd);
-                return '<div class="week-col-card' + (wd === today ? ' is-today' : '') + '">' +
-                  '<div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--border-subtle);padding-bottom:4px;">' +
-                    '<strong style="font-size:12px;">周' + getWeekdayChar(dObj.getDay()) + ' ' + (dObj.getMonth() + 1) + '/' + dObj.getDate() + '</strong>' +
-                    '<button type="button" class="btn-xs" style="padding:2px 6px;" onclick="openTaskForm(null, { date: \'' + wd + '\' })">+</button>' +
-                  '</div>' +
-                  dExts.map(function (ev) {
-                    return '<div class="month-mini-task" style="border-left-color:#8B5CF6;background:rgba(139,92,246,0.14);">' + esc(ev.title) + '</div>';
-                  }).join('') +
-                  (dTasks.length === 0
-                    ? '<div style="font-size:11px;color:var(--text-muted);padding:6px 0;">无任务</div>'
-                    : dTasks.map(function (t) {
-                        var done = isTaskDoneOnDate(t, wd);
-                        return '<div class="task-row q-' + esc(t.quadrant) + (done ? ' done' : '') + '" style="padding:6px;gap:6px;" draggable="true" ondragstart="onTaskDragStart(event, \'' + encArg(t.id) + '\')">' +
-                          '<button type="button" class="task-check' + (done ? ' checked' : '') + '" style="width:15px;height:15px;" onclick="toggleTaskDone(\'' + encArg(t.id) + '\', \'' + wd + '\')">' + (done ? uiIcon('check', 10) : '') + '</button>' +
-                          '<div style="flex:1;min-width:0;font-size:11px;cursor:pointer;" onclick="openTaskForm(\'' + encArg(t.id) + '\')">' +
-                            '<div class="task-title" style="font-size:11px;">' + esc(t.title) + '</div>' +
-                            (t.startTime ? '<div style="font-size:10px;color:var(--text-muted);">' + esc(formatTimeSpan(t)) + '</div>' : '') +
-                          '</div>' +
-                        '</div>';
-                      }).join('')) +
-                '</div>';
-              }).join('') +
-            '</div>';
+          return calCardHtml;
         } else {
           var hrs = [];
           for (var hh = 6; hh <= 23; hh++) hrs.push(hh);
-          return miniCalHtml +
+          return calCardHtml +
             '<div class="week-time-matrix">' +
               '<table class="week-time-table">' +
                 '<thead><tr><th style="width:48px;">时间</th>' +
@@ -7777,8 +7805,6 @@
 
       if (state.todoView === 'month') {
         var mCells = getMonthGridDates(selDate);
-        var selDayTasks = getActiveTasksForDate(selDate, { scope: 'date' });
-        var selDayExts = getExternalEventsForDate(selDate);
         var curYM = selDate.slice(0, 7);
         var dObjM = parseDateLocal(selDate);
         var prevMonthDate = formatDateLocal(new Date(dObjM.getFullYear(), dObjM.getMonth() - 1, 1, 12));
@@ -7787,7 +7813,10 @@
         return '<div class="card" style="display:flex;flex-direction:column;gap:8px;">' +
             '<div style="display:flex;justify-content:space-between;align-items:center;">' +
               '<button type="button" class="btn-xs" onclick="setTodoDate(\'' + prevMonthDate + '\')">‹ 上月</button>' +
-              '<strong style="font-size:15px;">' + esc(curYM) + '</strong>' +
+              '<div style="display:flex;align-items:center;gap:6px;">' +
+                '<strong style="font-size:15px;">' + esc(curYM) + '</strong>' +
+                (selDate.slice(0, 7) !== today.slice(0, 7) ? '<button type="button" class="btn-xs" style="color:var(--accent-text);" onclick="setTodoDate(\'' + today + '\')">回本月</button>' : '') +
+              '</div>' +
               '<button type="button" class="btn-xs" onclick="setTodoDate(\'' + nextMonthDate + '\')">下月 ›</button>' +
             '</div>' +
             '<div class="month-grid" style="text-align:center;font-size:11px;color:var(--text-muted);font-weight:600;">' +
@@ -7799,7 +7828,7 @@
                 var cExts = getExternalEventsForDate(c.date);
                 var allShow = cTasks.map(function (t) { return { title: t.title, q: t.quadrant, ext: false }; })
                   .concat(cExts.map(function (e) { return { title: e.title, q: 'ext', ext: true }; }));
-                return '<div class="month-cell' + (!c.inMonth ? ' other-month' : '') + (c.date === today ? ' is-today' : '') + (c.date === selDate ? ' selected' : '') + '" onclick="setTodoDate(\'' + c.date + '\')">' +
+                return '<div class="month-cell' + (!c.inMonth ? ' other-month' : '') + (c.date === today ? ' is-today' : '') + (c.date === selDate ? ' selected' : '') + '" onclick="state.todoSelectedDate=\'' + c.date + '\';state.todoView=\'day\';renderView();">' +
                   '<div style="font-size:11px;font-weight:700;display:flex;justify-content:space-between;"><span>' + c.day + '</span>' + (c.date === today ? '<span style="color:var(--accent);font-size:10px;">今</span>' : '') + '</div>' +
                   allShow.slice(0, 3).map(function (item) {
                     return '<div class="month-mini-task ' + (item.ext ? '' : ('q-' + esc(item.q))) + '" style="' + (item.ext ? 'border-left-color:#8B5CF6;background:rgba(139,92,246,0.14);' : '') + '">' + esc(item.title) + '</div>';
@@ -7808,22 +7837,7 @@
                 '</div>';
               }).join('') +
             '</div>' +
-          '</div>' +
-          '<div class="card" style="display:flex;flex-direction:column;gap:8px;">' +
-            '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;">' +
-              '<strong style="font-size:14px;">' + esc(selDate) + ' 任务详情（' + (selDayTasks.length + selDayExts.length) + '）</strong>' +
-              '<div style="display:flex;gap:6px;">' +
-                '<button type="button" class="btn-xs" onclick="state.todoView=\'day\';renderView();">进入日视图</button>' +
-                '<button type="button" class="btn-xs" onclick="state.todoView=\'week\';renderView();">进入周视图</button>' +
-                '<button type="button" class="btn-dark" style="padding:4px 10px;font-size:12px;" onclick="openTaskForm(null, { date: \'' + selDate + '\' })">+ 当日新建</button>' +
-              '</div>' +
-            '</div>' +
-            selDayExts.map(function (ev) {
-              return '<div class="task-row external"><span class="tag-pill" style="background:rgba(139,92,246,0.16);color:#7C3AED;">' + esc(ev.calendarName) + '</span><strong>' + esc(ev.title) + '</strong></div>';
-            }).join('') +
-            (selDayTasks.length === 0 && selDayExts.length === 0
-              ? '<div style="font-size:12px;color:var(--text-muted);padding:10px;">当日暂无任务</div>'
-              : selDayTasks.map(function (t) { return renderTaskRowHtml(t, selDate, { showQuad: true }); }).join('')) +
+            '<div style="text-align:center;font-size:11px;color:var(--text-muted);">点击任意日期直接进入当日日程</div>' +
           '</div>';
       }
 
@@ -8592,6 +8606,10 @@
                 '<label style="font-size:12px;">结束节次<input id="ttc-ep" type="number" min="1" max="12" class="field-input" value="' + initEp + '" style="margin-top:4px;" /></label>' +
               '</div>' +
               '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">' +
+                '<label style="font-size:12px;">自定义开始时间（选填）<input id="ttc-st" type="time" class="field-input" value="' + esc(ex && ex.startTime || '') + '" style="margin-top:4px;" /></label>' +
+                '<label style="font-size:12px;">自定义结束时间（选填）<input id="ttc-et" type="time" class="field-input" value="' + esc(ex && ex.endTime || '') + '" style="margin-top:4px;" /></label>' +
+              '</div>' +
+              '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">' +
                 '<label style="font-size:12px;">教室 / 地点<input id="ttc-loc" class="field-input" value="' + esc(ex && ex.location || '') + '" placeholder="如：花实训222" style="margin-top:4px;" /></label>' +
                 '<label style="font-size:12px;">任课教师<input id="ttc-tea" class="field-input" value="' + esc(ex && ex.teacher || '') + '" placeholder="选填" style="margin-top:4px;" /></label>' +
               '</div>' +
@@ -8632,14 +8650,16 @@
         var ep = Math.max(sp, Math.min(12, Number(document.getElementById('ttc-ep').value) || sp));
         var bStart = tt.bells.find(function (b) { return b.p === sp; });
         var bEnd = tt.bells.find(function (b) { return b.p === ep; });
+        var customSt = (document.getElementById('ttc-st').value || '').trim();
+        var customEt = (document.getElementById('ttc-et').value || '').trim();
         var rec = {
           id: ex ? ex.id : ('ttc_' + Date.now() + '_' + Math.floor(Math.random() * 1000)),
           name: name,
           day: Math.max(1, Math.min(7, Number(document.getElementById('ttc-day').value) || 1)),
           startPeriod: sp,
           endPeriod: ep,
-          startTime: bStart ? bStart.s : (b1 ? b1.s : '08:00'),
-          endTime: bEnd ? bEnd.e : (b2 ? b2.e : '09:40'),
+          startTime: customSt || (bStart ? bStart.s : (b1 ? b1.s : '08:00')),
+          endTime: customEt || (bEnd ? bEnd.e : (b2 ? b2.e : '09:40')),
           location: (document.getElementById('ttc-loc').value || '').trim(),
           teacher: (document.getElementById('ttc-tea').value || '').trim(),
           weekStart: Math.max(1, Number(document.getElementById('ttc-ws').value) || 1),
@@ -9428,13 +9448,20 @@
 
     function applyUrlTabParams() {
       try {
+        var validTabs = ['dashboard', 'todo', 'inventory', 'wardrobe', 'stylist', 'more'];
+        var validViews = ['board', 'list', 'day', 'week', 'month', 'timetable', 'focus'];
+        var savedTab = sessionStorage.getItem('own_last_tab');
+        var savedView = sessionStorage.getItem('own_last_todo_view');
+        if (savedTab && validTabs.indexOf(savedTab) >= 0) state.tab = savedTab;
+        if (savedView && validViews.indexOf(savedView) >= 0) state.todoView = savedView;
+
         var sp = new URLSearchParams(window.location.search || '');
         var tab = sp.get('tab');
-        if (tab && ['dashboard', 'todo', 'inventory', 'wardrobe', 'stylist', 'more'].indexOf(tab) >= 0) {
+        if (tab && validTabs.indexOf(tab) >= 0) {
           state.tab = tab;
         }
         var view = sp.get('view');
-        if (view && ['board', 'list', 'day', 'week', 'month', 'timetable', 'focus'].indexOf(view) >= 0) {
+        if (view && validViews.indexOf(view) >= 0) {
           state.todoView = view;
         }
       } catch (e) {}
