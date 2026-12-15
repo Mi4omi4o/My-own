@@ -851,7 +851,7 @@
     .seg-control {
       display: inline-flex;
       align-items: center;
-      gap: 3px;
+      gap: 2px;
       padding: 3px;
       border-radius: 999px;
       background: var(--glass-sub);
@@ -859,19 +859,26 @@
       backdrop-filter: var(--blur-card);
       border: 1px solid var(--border-glass);
       box-shadow: var(--specular-top);
+      max-width: 100%;
+      overflow-x: auto;
+      scrollbar-width: none;
+      -webkit-overflow-scrolling: touch;
     }
+    .seg-control::-webkit-scrollbar { display: none; }
     .seg-btn {
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 5px;
-      padding: 6px 13px;
+      gap: 4px;
+      padding: 6px 10px;
       border-radius: 999px;
       border: none;
       background: transparent;
       color: var(--text-secondary);
       font-size: 12px;
       font-weight: 600;
+      white-space: nowrap;
+      flex-shrink: 0;
       cursor: pointer;
       transition: background-color 0.18s var(--ease-fluid), color 0.18s ease;
     }
