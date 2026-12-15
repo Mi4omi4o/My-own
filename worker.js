@@ -120,6 +120,7 @@ export default {
             externalEvents: Array.isArray(d.externalEvents) ? d.externalEvents : [],
             dailyReminders: Array.isArray(d.dailyReminders) ? d.dailyReminders : [],
             focusLogs: Array.isArray(d.focusLogs) ? d.focusLogs.slice(0, 500) : [],
+            timetable: d.timetable && typeof d.timetable === "object" ? d.timetable : null,
             todoSettings: d.todoSettings && typeof d.todoSettings === "object" ? d.todoSettings : null,
             categories: d.categories && typeof d.categories === "object" ? d.categories : null,
             scenarios: d.scenarios && typeof d.scenarios === "object" ? d.scenarios : null,

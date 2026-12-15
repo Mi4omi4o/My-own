@@ -1395,6 +1395,112 @@
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 8px;
     }
+    /* WakeUp 风格彩色跨节课程表网格 */
+    .tt-board-wrap {
+      overflow-x: auto;
+      border-radius: 20px;
+      background: var(--glass-card);
+      border: 1px solid var(--border-glass);
+      padding: 10px 6px 12px;
+    }
+    .tt-header-row {
+      display: grid;
+      grid-template-columns: 38px repeat(7, minmax(0, 1fr));
+      gap: 3px;
+      margin-bottom: 6px;
+      text-align: center;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+    .tt-header-day {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 4px 2px;
+      border-radius: 10px;
+      line-height: 1.25;
+    }
+    .tt-header-day.is-today {
+      background: var(--glass-active-bg);
+      color: var(--glass-active-text);
+      font-weight: 700;
+    }
+    .tt-grid-body {
+      display: grid;
+      grid-template-columns: 38px repeat(7, minmax(0, 1fr));
+      grid-auto-rows: 58px;
+      gap: 3px;
+      position: relative;
+    }
+    .tt-period-cell {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-size: 9.5px;
+      line-height: 1.2;
+      color: var(--text-muted);
+      user-select: none;
+    }
+    .tt-period-num {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--text-primary);
+      margin-bottom: 1px;
+    }
+    .tt-empty-slot {
+      border-radius: 8px;
+      border: 1px dashed transparent;
+      cursor: pointer;
+      transition: background 0.14s ease, border-color 0.14s ease;
+    }
+    .tt-empty-slot:hover {
+      background: var(--glass-sub);
+      border-color: var(--border-subtle);
+    }
+    .tt-course-block {
+      border-radius: 11px;
+      padding: 5px 4px;
+      color: #FFFFFF;
+      font-size: 10.5px;
+      line-height: 1.25;
+      overflow: hidden;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.16);
+      transition: transform 0.14s ease, filter 0.14s ease;
+      z-index: 2;
+    }
+    .tt-course-block:hover {
+      filter: brightness(1.07);
+      transform: scale(1.01);
+    }
+    .tt-course-name {
+      font-weight: 700;
+      word-break: break-all;
+      display: -webkit-box;
+      -webkit-line-clamp: 4;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .tt-course-loc {
+      font-size: 9.5px;
+      opacity: 0.92;
+      word-break: break-all;
+      margin-top: 2px;
+    }
+    .tt-week-badge {
+      display: inline-block;
+      align-self: flex-start;
+      margin-top: 3px;
+      padding: 1px 4px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.24);
+      font-size: 9px;
+      font-weight: 700;
+    }
   </style>
 </head>
 <body>
@@ -2119,7 +2225,7 @@
       if (!raw) {
         return {
           items: [], clothes: [], outfits: [], packingLists: [],
-          tasks: [], externalEvents: [], dailyReminders: [], focusLogs: [], todoSettings: normalizeTodoSettings(null),
+          tasks: [], externalEvents: [], dailyReminders: [], focusLogs: [], timetable: null, todoSettings: normalizeTodoSettings(null),
           categories: null, locations: null, scenarios: null, updatedAt: 0
         };
       }
@@ -2170,6 +2276,7 @@
         externalEvents: extList,
         dailyReminders: remList,
         focusLogs: Array.isArray(obj.focusLogs) ? obj.focusLogs.slice(0, 500) : [],
+        timetable: obj.timetable && typeof obj.timetable === 'object' ? obj.timetable : null,
         todoSettings: normalizeTodoSettings(obj.todoSettings),
         categories: obj.categories && typeof obj.categories === 'object' ? obj.categories : null,
         locations: obj.locations && typeof obj.locations === 'object' ? normalizeLocationTree(obj.locations) : null,
@@ -2409,6 +2516,7 @@
           externalEvents: store.externalEvents || [],
           dailyReminders: store.dailyReminders || [],
           focusLogs: store.focusLogs || [],
+          timetable: store.timetable || null,
           todoSettings: store.todoSettings || normalizeTodoSettings(null),
           categories: state.categories,
           scenarios: state.scenarios,
@@ -6370,6 +6478,7 @@
         externalEvents: store.externalEvents || [],
         dailyReminders: store.dailyReminders || [],
         focusLogs: store.focusLogs || [],
+        timetable: store.timetable || null,
         todoSettings: store.todoSettings || normalizeTodoSettings(null),
         categories: state.categories,
         scenarios: state.scenarios,
@@ -6443,6 +6552,7 @@
           if (Array.isArray(parsed.externalEvents)) store.externalEvents = parsed.externalEvents.map(normalizeExternalEvent).filter(Boolean);
           if (Array.isArray(parsed.dailyReminders)) store.dailyReminders = parsed.dailyReminders.map(normalizeDailyReminder).filter(Boolean);
           if (Array.isArray(parsed.focusLogs)) store.focusLogs = parsed.focusLogs.slice(0, 500);
+          if (parsed.timetable && typeof parsed.timetable === 'object') store.timetable = parsed.timetable;
           if (parsed.todoSettings && typeof parsed.todoSettings === 'object') store.todoSettings = normalizeTodoSettings(parsed.todoSettings);
           if (parsed.categories && typeof parsed.categories === 'object') {
             state.categories = parsed.categories;
@@ -7241,6 +7351,7 @@
                 { id: 'day', label: '日' },
                 { id: 'week', label: '周' },
                 { id: 'month', label: '月' },
+                { id: 'timetable', label: '课表' },
                 { id: 'focus', label: '专注' }
               ].map(function (v) {
                 return '<button type="button" class="seg-btn' + (state.todoView === v.id ? ' active' : '') + '" onclick="state.todoView=\'' + v.id + '\';renderView();">' + v.label + '</button>';
@@ -7256,7 +7367,7 @@
             '</div>' +
           '</div>' +
 
-          (state.todoView !== 'focus'
+          (state.todoView !== 'focus' && state.todoView !== 'timetable'
             ? '<div class="todo-toolbar" style="gap:6px;">' +
                 '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">' +
                   '<div class="seg-control">' +
@@ -7323,6 +7434,9 @@
 
       if (state.todoView === 'focus') {
         return renderFocusViewHtml();
+      }
+      if (state.todoView === 'timetable') {
+        return renderTimetableGridHtml();
       }
 
       if (state.todoScope === 'archived') {
@@ -8302,6 +8416,285 @@
     }
 
     /* ==================== 图片导入课程表（Workers AI + JSON 兜底） ==================== */
+    var TIMETABLE_PALETTE = [
+      '#E2738B', // 珊瑚粉
+      '#68A4E6', // 雾天蓝
+      '#58BFAE', // 鼠尾草青
+      '#A890E8', // 薰衣草紫
+      '#E28A62', // 暖杏橘
+      '#D9B05B', // 姜黄
+      '#D97BA2', // 玫瑰粉
+      '#6E9ED9'  // 晴空蓝
+    ];
+
+    function getTimetableColor(name) {
+      var s = String(name || '');
+      var h = 0;
+      for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+      return TIMETABLE_PALETTE[h % TIMETABLE_PALETTE.length];
+    }
+
+    function ensureTimetableStore() {
+      ensureTodoStore();
+      if (!store.timetable || typeof store.timetable !== 'object') {
+        store.timetable = {
+          termStart: getWeekDatesOf(getTodayDateStr())[0],
+          totalWeeks: 20,
+          bells: JSON.parse(JSON.stringify(DEFAULT_BELL_SCHEDULE)),
+          courses: []
+        };
+      }
+      if (!Array.isArray(store.timetable.bells) || store.timetable.bells.length === 0) {
+        store.timetable.bells = JSON.parse(JSON.stringify(DEFAULT_BELL_SCHEDULE));
+      }
+      if (!Array.isArray(store.timetable.courses)) store.timetable.courses = [];
+      if (!store.timetable.termStart) store.timetable.termStart = getWeekDatesOf(getTodayDateStr())[0];
+      if (!store.timetable.totalWeeks) store.timetable.totalWeeks = 20;
+      return store.timetable;
+    }
+
+    function getCurrentTimetableWeek() {
+      var tt = ensureTimetableStore();
+      if (state.ttSelectedWeek && state.ttSelectedWeek >= 1) return state.ttSelectedWeek;
+      var baseMon = parseDateLocal(getWeekDatesOf(tt.termStart)[0]);
+      var nowMon = parseDateLocal(getWeekDatesOf(getTodayDateStr())[0]);
+      var diffW = Math.floor((nowMon.getTime() - baseMon.getTime()) / (7 * 86400000)) + 1;
+      return Math.max(1, Math.min(tt.totalWeeks || 20, diffW));
+    }
+
+    function syncTimetableToExternalEvents() {
+      var tt = ensureTimetableStore();
+      var baseMonday = getWeekDatesOf(tt.termStart)[0];
+      store.externalEvents = (store.externalEvents || []).filter(function (ev) { return ev.calendarName !== '课程表'; });
+      var totalGen = 0;
+      tt.courses.forEach(function (c, ci) {
+        var ws = Math.max(1, Number(c.weekStart) || 1);
+        var we = Math.max(ws, Number(c.weekEnd) || 16);
+        for (var wk = ws; wk <= we; wk++) {
+          if (c.weekType === 'odd' && wk % 2 === 0) continue;
+          if (c.weekType === 'even' && wk % 2 === 1) continue;
+          var dStr = addDaysStr(baseMonday, (wk - 1) * 7 + ((Number(c.day) || 1) - 1));
+          var suffix = [c.location, c.teacher].filter(Boolean).join(' · ');
+          store.externalEvents.push(normalizeExternalEvent({
+            id: 'tt_' + Date.now() + '_' + ci + '_w' + wk,
+            title: c.name + (suffix ? (' (' + suffix + ')') : ''),
+            notes: '第 ' + wk + ' 周',
+            date: dStr,
+            startTime: c.startTime || '',
+            endTime: c.endTime || '',
+            endNextDay: !!(c.startTime && c.endTime && c.endTime < c.startTime),
+            calendarName: '课程表'
+          }));
+          totalGen++;
+        }
+      });
+      return totalGen;
+    }
+
+    function clearAllTimetable() {
+      var tt = ensureTimetableStore();
+      var cnt = tt.courses.length;
+      var extCnt = (store.externalEvents || []).filter(function (ev) { return ev.calendarName === '课程表'; }).length;
+      var tkCnt = (store.tasks || []).filter(function (t) { return t && String(t.id || '').indexOf('tt_tk_') === 0; }).length;
+      if (cnt === 0 && extCnt === 0 && tkCnt === 0) return showToast('当前没有已导入的课程表');
+      if (!confirm('确定一键删除全部已导入的课程表吗？（将同时清空网格课表与日历中的课程表日程）')) return;
+      tt.courses = [];
+      store.externalEvents = (store.externalEvents || []).filter(function (ev) { return ev.calendarName !== '课程表'; });
+      store.tasks = (store.tasks || []).filter(function (t) { return !(t && String(t.id || '').indexOf('tt_tk_') === 0); });
+      saveAll();
+      renderView();
+      showToast('已一键清空全部课程表', 'ok');
+    }
+
+    function guessPeriodFromTime(timeStr, bells, isEnd) {
+      if (!timeStr) return isEnd ? 2 : 1;
+      var bestP = isEnd ? 2 : 1;
+      var bestDiff = 9999;
+      var toMin = function (t) { var p = String(t).split(':'); return Number(p[0]) * 60 + Number(p[1] || 0); };
+      var target = toMin(timeStr);
+      bells.forEach(function (b) {
+        var diff = Math.abs(toMin(isEnd ? b.e : b.s) - target);
+        if (diff < bestDiff) { bestDiff = diff; bestP = b.p; }
+      });
+      return bestP;
+    }
+
+    function openTimetableCourseModal(editId, preset) {
+      var tt = ensureTimetableStore();
+      preset = preset || {};
+      var ex = editId ? tt.courses.find(function (x) { return x.id === editId; }) : null;
+      var initDay = ex ? ex.day : (preset.day || 1);
+      var initSp = ex ? (ex.startPeriod || guessPeriodFromTime(ex.startTime, tt.bells, false)) : (preset.startPeriod || 1);
+      var initEp = ex ? (ex.endPeriod || guessPeriodFromTime(ex.endTime, tt.bells, true)) : Math.min(12, initSp + 1);
+      var b1 = tt.bells.find(function (b) { return b.p === initSp; });
+      var b2 = tt.bells.find(function (b) { return b.p === initEp; });
+
+      var r = document.getElementById('modal-root');
+      r.style.display = 'block';
+      r.innerHTML =
+        '<div class="modal-backdrop" onclick="if(event.target===this)closeModal()">' +
+          '<div class="modal-box" role="dialog" aria-modal="true">' +
+            '<div class="modal-header">' +
+              '<strong>' + (ex ? '编辑课程' : '添加课程') + '</strong>' +
+              '<button type="button" aria-label="关闭" onclick="closeModal()" style="border:none;background:none;font-size:18px;cursor:pointer;color:var(--text-secondary);">×</button>' +
+            '</div>' +
+            '<div class="modal-scroll" style="display:flex;flex-direction:column;gap:10px;">' +
+              '<label style="font-size:12px;">课程名称 *<input id="ttc-name" class="field-input" value="' + esc(ex && ex.name || '') + '" placeholder="如：计算机组成原理" style="margin-top:4px;" /></label>' +
+              '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">' +
+                '<label style="font-size:12px;">星期<select id="ttc-day" class="field-select" style="margin-top:4px;">' +
+                  [1, 2, 3, 4, 5, 6, 7].map(function (d) { return '<option value="' + d + '"' + (initDay === d ? ' selected' : '') + '>周' + getWeekdayChar(d % 7) + '</option>'; }).join('') +
+                '</select></label>' +
+                '<label style="font-size:12px;">开始节次<input id="ttc-sp" type="number" min="1" max="12" class="field-input" value="' + initSp + '" style="margin-top:4px;" /></label>' +
+                '<label style="font-size:12px;">结束节次<input id="ttc-ep" type="number" min="1" max="12" class="field-input" value="' + initEp + '" style="margin-top:4px;" /></label>' +
+              '</div>' +
+              '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">' +
+                '<label style="font-size:12px;">教室 / 地点<input id="ttc-loc" class="field-input" value="' + esc(ex && ex.location || '') + '" placeholder="如：花实训222" style="margin-top:4px;" /></label>' +
+                '<label style="font-size:12px;">任课教师<input id="ttc-tea" class="field-input" value="' + esc(ex && ex.teacher || '') + '" placeholder="选填" style="margin-top:4px;" /></label>' +
+              '</div>' +
+              '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">' +
+                '<label style="font-size:12px;">起始周<input id="ttc-ws" type="number" min="1" max="30" class="field-input" value="' + (ex ? ex.weekStart : 1) + '" style="margin-top:4px;" /></label>' +
+                '<label style="font-size:12px;">结束周<input id="ttc-we" type="number" min="1" max="30" class="field-input" value="' + (ex ? ex.weekEnd : 16) + '" style="margin-top:4px;" /></label>' +
+                '<label style="font-size:12px;">单双周<select id="ttc-wt" class="field-select" style="margin-top:4px;">' +
+                  '<option value="all"' + ((!ex || ex.weekType === 'all') ? ' selected' : '') + '>每周</option>' +
+                  '<option value="odd"' + (ex && ex.weekType === 'odd' ? ' selected' : '') + '>单周</option>' +
+                  '<option value="even"' + (ex && ex.weekType === 'even' ? ' selected' : '') + '>双周</option>' +
+                '</select></label>' +
+              '</div>' +
+              '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px;">' +
+                (ex ? '<button type="button" id="ttc-del" class="btn-light" style="color:var(--danger);">删除此课</button>' : '<div></div>') +
+                '<div style="display:flex;gap:8px;">' +
+                  '<button type="button" class="btn-light" onclick="closeModal()">取消</button>' +
+                  '<button type="button" id="ttc-save" class="btn-dark">保存</button>' +
+                '</div>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+
+      if (ex) {
+        document.getElementById('ttc-del').onclick = function () {
+          tt.courses = tt.courses.filter(function (x) { return x.id !== ex.id; });
+          syncTimetableToExternalEvents();
+          saveAll();
+          closeModal();
+          renderView();
+          showToast('已删除课程');
+        };
+      }
+      document.getElementById('ttc-save').onclick = function () {
+        var name = (document.getElementById('ttc-name').value || '').trim();
+        if (!name) return showToast('请填写课程名称', 'err');
+        var sp = Math.max(1, Math.min(12, Number(document.getElementById('ttc-sp').value) || 1));
+        var ep = Math.max(sp, Math.min(12, Number(document.getElementById('ttc-ep').value) || sp));
+        var bStart = tt.bells.find(function (b) { return b.p === sp; });
+        var bEnd = tt.bells.find(function (b) { return b.p === ep; });
+        var rec = {
+          id: ex ? ex.id : ('ttc_' + Date.now() + '_' + Math.floor(Math.random() * 1000)),
+          name: name,
+          day: Math.max(1, Math.min(7, Number(document.getElementById('ttc-day').value) || 1)),
+          startPeriod: sp,
+          endPeriod: ep,
+          startTime: bStart ? bStart.s : (b1 ? b1.s : '08:00'),
+          endTime: bEnd ? bEnd.e : (b2 ? b2.e : '09:40'),
+          location: (document.getElementById('ttc-loc').value || '').trim(),
+          teacher: (document.getElementById('ttc-tea').value || '').trim(),
+          weekStart: Math.max(1, Number(document.getElementById('ttc-ws').value) || 1),
+          weekEnd: Math.max(1, Number(document.getElementById('ttc-we').value) || 16),
+          weekType: document.getElementById('ttc-wt').value || 'all'
+        };
+        if (ex) tt.courses = tt.courses.map(function (x) { return x.id === ex.id ? rec : x; });
+        else tt.courses.push(rec);
+        syncTimetableToExternalEvents();
+        saveAll();
+        closeModal();
+        renderView();
+        showToast(ex ? '已更新课程' : '已添加课程', 'ok');
+      };
+    }
+
+    function renderTimetableGridHtml() {
+      var tt = ensureTimetableStore();
+      var curWk = getCurrentTimetableWeek();
+      var baseMonday = getWeekDatesOf(tt.termStart)[0];
+      var wkMonday = addDaysStr(baseMonday, (curWk - 1) * 7);
+      var wkDates = [];
+      for (var i = 0; i < 7; i++) wkDates.push(addDaysStr(wkMonday, i));
+      var today = getTodayDateStr();
+      var monDateObj = parseDateLocal(wkMonday);
+      var totalPeriods = tt.bells.length || 12;
+
+      var activeCourses = tt.courses.filter(function (c) {
+        var ws = Number(c.weekStart) || 1;
+        var we = Number(c.weekEnd) || 16;
+        if (curWk < ws || curWk > we) return false;
+        if (c.weekType === 'odd' && curWk % 2 === 0) return false;
+        if (c.weekType === 'even' && curWk % 2 === 1) return false;
+        return true;
+      });
+
+      var cellsHtml = '';
+      for (var p = 1; p <= totalPeriods; p++) {
+        var bell = tt.bells[p - 1] || { p: p, s: '', e: '' };
+        cellsHtml +=
+          '<div class="tt-period-cell" style="grid-column:1;grid-row:' + p + ';">' +
+            '<span class="tt-period-num">' + p + '</span>' +
+            '<span>' + esc(bell.s) + '</span>' +
+            '<span>' + esc(bell.e) + '</span>' +
+          '</div>';
+        for (var d = 1; d <= 7; d++) {
+          cellsHtml += '<div class="tt-empty-slot" style="grid-column:' + (d + 1) + ';grid-row:' + p + ';" onclick="openTimetableCourseModal(null, { day: ' + d + ', startPeriod: ' + p + ' })"></div>';
+        }
+      }
+
+      activeCourses.forEach(function (c) {
+        var sp = Math.max(1, Math.min(totalPeriods, Number(c.startPeriod) || guessPeriodFromTime(c.startTime, tt.bells, false)));
+        var ep = Math.max(sp, Math.min(totalPeriods, Number(c.endPeriod) || guessPeriodFromTime(c.endTime, tt.bells, true)));
+        var span = ep - sp + 1;
+        var col = getTimetableColor(c.name);
+        var wkBadge = c.weekType === 'odd' ? '<span class="tt-week-badge">单周</span>' : (c.weekType === 'even' ? '<span class="tt-week-badge">双周</span>' : '');
+        cellsHtml +=
+          '<div class="tt-course-block" style="grid-column:' + ((Number(c.day) || 1) + 1) + ';grid-row:' + sp + ' / span ' + span + ';background:' + col + ';" onclick="openTimetableCourseModal(\'' + encArg(c.id) + '\')">' +
+            '<div>' +
+              '<div class="tt-course-name">' + esc(c.name) + '</div>' +
+              (c.location ? '<div class="tt-course-loc">@' + esc(c.location) + '</div>' : '') +
+            '</div>' +
+            wkBadge +
+          '</div>';
+      });
+
+      var weekOpts = '';
+      for (var wIdx = 1; wIdx <= (tt.totalWeeks || 20); wIdx++) {
+        weekOpts += '<option value="' + wIdx + '"' + (wIdx === curWk ? ' selected' : '') + '>第 ' + wIdx + ' 周</option>';
+      }
+
+      return '<div class="tt-board-wrap">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:0 4px 10px;">' +
+          '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
+            '<button type="button" class="btn-xs" onclick="state.ttSelectedWeek=Math.max(1, getCurrentTimetableWeek()-1);renderView();">‹</button>' +
+            '<select class="field-select" style="width:auto;padding:4px 10px;font-size:14px;font-weight:700;" onchange="state.ttSelectedWeek=Number(this.value);renderView();">' + weekOpts + '</select>' +
+            '<button type="button" class="btn-xs" onclick="state.ttSelectedWeek=Math.min(' + (tt.totalWeeks || 20) + ', getCurrentTimetableWeek()+1);renderView();">›</button>' +
+            '<span style="font-size:11px;color:var(--text-muted);">' + esc(wkMonday.replace(/-/g, '/')) + '</span>' +
+          '</div>' +
+          '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">' +
+            '<button type="button" class="btn-xs" onclick="openTimetableCourseModal()">+ 加课</button>' +
+            '<button type="button" class="btn-xs" style="color:var(--accent-text);" onclick="openTimetableImportModal()">' + uiIcon('sparkles', 12) + ' 导入课表</button>' +
+            (tt.courses.length > 0 ? '<button type="button" class="btn-xs" style="color:var(--danger);" onclick="clearAllTimetable()">' + uiIcon('trash', 12) + ' 一键清空课表</button>' : '') +
+          '</div>' +
+        '</div>' +
+        '<div class="tt-header-row">' +
+          '<div class="tt-header-day"><strong>' + (monDateObj.getMonth() + 1) + '</strong><span>月</span></div>' +
+          wkDates.map(function (wd) {
+            var dO = parseDateLocal(wd);
+            return '<div class="tt-header-day' + (wd === today ? ' is-today' : '') + '"><span>' + getWeekdayChar(dO.getDay()) + '</span><strong>' + dO.getDate() + '</strong></div>';
+          }).join('') +
+        '</div>' +
+        '<div class="tt-grid-body">' + cellsHtml + '</div>' +
+        (tt.courses.length === 0
+          ? '<div style="text-align:center;font-size:12px;color:var(--text-muted);padding:14px 8px 4px;">暂无课程，点上方「导入课表」拍照/传图识别，或直接点击任意空白节次添加</div>'
+          : '') +
+      '</div>';
+    }
+
     var DEFAULT_BELL_SCHEDULE = [
       { p: 1, s: '08:00', e: '08:45' },
       { p: 2, s: '08:55', e: '09:40' },
@@ -8636,43 +9029,48 @@
           var valid = courses.filter(function (c) { return (c.name || '').trim(); });
           if (!valid.length) return showToast('请至少保留一门有效课程', 'err');
           var baseMonday = getWeekDatesOf(termStart || getTodayDateStr())[0];
+          var tt = ensureTimetableStore();
+          tt.termStart = baseMonday;
+          tt.bells = JSON.parse(JSON.stringify(bells));
+
+          var normalizedCourses = valid.map(function (c, ci) {
+            var sp = Number(c.startPeriod) || guessPeriodFromTime(c.startTime, bells, false);
+            var ep = Math.max(sp, Number(c.endPeriod) || guessPeriodFromTime(c.endTime, bells, true));
+            return {
+              id: 'ttc_' + Date.now() + '_' + ci,
+              name: c.name,
+              day: c.day,
+              startPeriod: sp,
+              endPeriod: ep,
+              startTime: c.startTime,
+              endTime: c.endTime,
+              location: c.location || '',
+              teacher: c.teacher || '',
+              weekStart: Math.max(1, c.weekStart || 1),
+              weekEnd: Math.max(1, c.weekEnd || 16),
+              weekType: c.weekType || 'all'
+            };
+          });
 
           if (importTarget === 'external') {
             if (clearOldTimetable) {
-              store.externalEvents = (store.externalEvents || []).filter(function (ev) { return ev.calendarName !== '课程表'; });
+              tt.courses = normalizedCourses;
+            } else {
+              tt.courses = tt.courses.concat(normalizedCourses);
             }
-            var totalGenerated = 0;
-            valid.forEach(function (c, ci) {
-              var ws = Math.max(1, c.weekStart || 1);
-              var we = Math.max(ws, c.weekEnd || 16);
-              for (var wk = ws; wk <= we; wk++) {
-                if (c.weekType === 'odd' && wk % 2 === 0) continue;
-                if (c.weekType === 'even' && wk % 2 === 1) continue;
-                var offsetDays = (wk - 1) * 7 + (c.day - 1);
-                var dStr = addDaysStr(baseMonday, offsetDays);
-                var suffix = [c.location, c.teacher].filter(Boolean).join(' · ');
-                store.externalEvents.push(normalizeExternalEvent({
-                  id: 'tt_' + Date.now() + '_' + ci + '_w' + wk,
-                  title: c.name + (suffix ? (' (' + suffix + ')') : ''),
-                  notes: '第 ' + wk + ' 周',
-                  date: dStr,
-                  startTime: c.startTime,
-                  endTime: c.endTime,
-                  endNextDay: !!(c.startTime && c.endTime && c.endTime < c.startTime),
-                  calendarName: '课程表'
-                }));
-                totalGenerated++;
-              }
-            });
+            var totalGenerated = syncTimetableToExternalEvents();
             saveAll();
             closeModal();
-            state.todoView = 'week';
-            state.todoSelectedDate = baseMonday;
+            state.tab = 'todo';
+            state.todoView = 'timetable';
+            state.ttSelectedWeek = 1;
+            renderNav();
             renderView();
             showToast('成功导入 ' + valid.length + ' 门课（共生成 ' + totalGenerated + ' 节学期日程）', 'ok');
           } else {
+            tt.courses = clearOldTimetable ? normalizedCourses : tt.courses.concat(normalizedCourses);
             valid.forEach(function (c, ci) {
-              var dow = c.day % 7; // 1..6, 7->0
+              var dow = c.day % 7;
               var firstDate = addDaysStr(baseMonday, (Math.max(1, c.weekStart || 1) - 1) * 7 + (c.day - 1));
               var notes = [c.location ? ('教室：' + c.location) : '', c.teacher ? ('教师：' + c.teacher) : '', '第 ' + c.weekStart + '-' + c.weekEnd + ' 周' + (c.weekType === 'odd' ? '(单周)' : (c.weekType === 'even' ? '(双周)' : ''))].filter(Boolean).join(' · ');
               store.tasks.unshift(normalizeTask({
@@ -8692,10 +9090,12 @@
             });
             saveAll();
             closeModal();
-            state.todoView = 'week';
-            state.todoSelectedDate = baseMonday;
+            state.tab = 'todo';
+            state.todoView = 'timetable';
+            state.ttSelectedWeek = 1;
+            renderNav();
             renderView();
-            showToast('已将 ' + valid.length + ' 门课程作为每周重复任务导入', 'ok');
+            showToast('已导入 ' + valid.length + ' 门课程并同步至每周任务', 'ok');
           }
         };
       }
@@ -8955,7 +9355,7 @@
           state.tab = tab;
         }
         var view = sp.get('view');
-        if (view && ['board', 'list', 'day', 'week', 'month', 'focus'].indexOf(view) >= 0) {
+        if (view && ['board', 'list', 'day', 'week', 'month', 'timetable', 'focus'].indexOf(view) >= 0) {
           state.todoView = view;
         }
       } catch (e) {}
