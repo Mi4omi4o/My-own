@@ -127,6 +127,123 @@ export default {
       return jsonRes({ ok: false, error: "不支持的请求方法" }, 405);
     }
 
+    // 1.5 iPhone 桌面小组件轻量数据接口（不返回图片，约 1~2KB，防 iOS 内存超限）
+    if (url.pathname === "/api/widget") {
+      if (request.method !== "GET") {
+        return jsonRes({ ok: false, error: "仅支持 GET 请求" }, 405);
+      }
+      if (!env.OWN_KV) {
+        return jsonRes({ ok: false, error: "尚未绑定 OWN_KV 存储空间" }, 500);
+      }
+      const auth = request.headers.get("Authorization") || "";
+      const token = (auth.startsWith("Bearer ") ? auth.slice(7).trim() : "") || (url.searchParams.get("token") || "").trim();
+      if (!token || token.length < 8 || token.length > 128) {
+        return jsonRes({ ok: false, error: "请提供有效的同步令牌" }, 401);
+      }
+      const digest = await crypto.subtle.digest(
+        "SHA-256",
+        new TextEncoder().encode("own_private_space_v1:" + token)
+      );
+      const hashHex = Array.from(new Uint8Array(digest))
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+      const raw = await env.OWN_KV.get("space_" + hashHex);
+      const d = raw ? JSON.parse(raw) : {};
+
+      // 默认按北京时间 (UTC+8) 计算今日日期
+      const nowCst = new Date(Date.now() + 8 * 3600 * 1000);
+      const pad = (n) => String(n).padStart(2, "0");
+      const today = url.searchParams.get("date") || `${nowCst.getUTCFullYear()}-${pad(nowCst.getUTCMonth() + 1)}-${pad(nowCst.getUTCDate())}`;
+      const [ty, tm, td] = today.split("-").map(Number);
+      const targetDateObj = new Date(Date.UTC(ty, tm - 1, td));
+      const targetDow = targetDateObj.getUTCDay();
+
+      const tasks = Array.isArray(d.tasks) ? d.tasks : [];
+      const isOnToday = (t) => {
+        if (!t || t.deletedAt > 0 || t.archived) return false;
+        if (!t.date) return true; // 未排程也纳入看板
+        const rep = t.repeat || "none";
+        if (rep === "none") {
+          if (t.date === today) return true;
+          if (t.autoPostpone && !t.completed && t.date < today) return true;
+          return false;
+        }
+        if (today < t.date) return false;
+        const [sy, sm, sd] = t.date.split("-").map(Number);
+        const startObj = new Date(Date.UTC(sy, sm - 1, sd));
+        if (rep === "daily") return true;
+        if (rep === "workdays") return targetDow >= 1 && targetDow <= 5;
+        if (rep === "weekly") return targetDow === startObj.getUTCDay();
+        if (rep === "monthly") {
+          const lastDay = new Date(Date.UTC(ty, tm, 0)).getUTCDate();
+          return td === Math.min(sd, lastDay);
+        }
+        if (rep === "yearly") return tm === sm && td === sd;
+        if (rep === "custom_weekdays") return Array.isArray(t.repeatDays) && t.repeatDays.includes(targetDow);
+        return false;
+      };
+      const isDone = (t) => {
+        if (t.repeat && t.repeat !== "none") return !!(t.completedDates && t.completedDates[today]);
+        return !!t.completed;
+      };
+
+      const quadrants = { q1: [], q2: [], q3: [], q4: [], inbox: [] };
+      let remainCount = 0;
+      let doneCount = 0;
+      const openList = [];
+
+      for (const t of tasks) {
+        if (!isOnToday(t)) continue;
+        const done = isDone(t);
+        if (done) doneCount++;
+        else remainCount++;
+        const q = ["q1", "q2", "q3", "q4", "inbox"].includes(t.quadrant) ? t.quadrant : "inbox";
+        const slim = {
+          title: String(t.title || "").slice(0, 40),
+          startTime: t.startTime || "",
+          done,
+          quadrant: q
+        };
+        if (!done) {
+          openList.push(slim);
+          if (quadrants[q].length < 5) quadrants[q].push(slim);
+        }
+      }
+
+      const qOrder = { q1: 1, q2: 2, q3: 3, q4: 4, inbox: 5 };
+      openList.sort((a, b) => (qOrder[a.quadrant] - qOrder[b.quadrant]) || (a.startTime || "99:99").localeCompare(b.startTime || "99:99"));
+
+      const items = Array.isArray(d.items) ? d.items : [];
+      const lowItems = items
+        .filter((i) => i && (i.status === "用完" || i.status === "偏低" || Number(i.quantity) <= 0))
+        .slice(0, 5)
+        .map((i) => ({ name: i.name, qty: Number(i.quantity) || 0, unit: i.unit || "件", status: i.status || "偏低" }));
+
+      const expiringItems = items
+        .filter((i) => {
+          if (!i || !i.expiryDate) return false;
+          const diff = Math.ceil((new Date(i.expiryDate + "T00:00:00Z").getTime() - targetDateObj.getTime()) / 86400000);
+          return diff <= 14;
+        })
+        .slice(0, 5)
+        .map((i) => ({ name: i.name, expiryDate: i.expiryDate }));
+
+      return jsonRes({
+        ok: true,
+        today,
+        remainCount,
+        doneCount,
+        nextUp: openList[0] || null,
+        topTasks: openList.slice(0, 6),
+        quadrants,
+        lowItems,
+        expiringItems,
+        itemCount: items.length,
+        clothCount: Array.isArray(d.clothes) ? d.clothes.length : 0,
+        updatedAt: Number(d.updatedAt) || 0
+      });
+    }
+
     // 2. 课程表图片 AI 识别接口（Cloudflare Workers AI）
     if (url.pathname === "/api/parse-timetable") {
       if (request.method !== "POST") {
