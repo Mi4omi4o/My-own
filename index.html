@@ -1794,10 +1794,13 @@
 
   <script>
     window.addEventListener('error', function (e) {
+      var msg = String((e && e.message) || '');
+      // 忽略浏览器插件/扩展（如翻译插件）注入脚本产生的跨域 Script error
+      if (!msg || msg === 'Script error.' || (!e.lineno && (!e.filename || e.filename.indexOf(location.origin) !== 0))) return;
       var box = document.getElementById('err-box');
       if (box) {
         box.style.display = 'block';
-        box.textContent = '脚本提示：' + (e.message || '未知错误');
+        box.textContent = '脚本提示：' + msg;
       }
     });
 
