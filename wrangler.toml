@@ -12,3 +12,7 @@ id = "6183afd7b56c4248bbb7897812c3291a"
 
 [ai]
 binding = "AI"
+
+# 每分钟检查一次待发送的提醒（Web Push，锁屏/关闭页面也能收到）
+[triggers]
+crons = ["* * * * *"]

@@ -56,10 +56,239 @@ function normalizeParsedCourse(c) {
   };
 }
 
+// ================= Web Push（VAPID + aes128gcm，纯 WebCrypto 实现） =================
+const PUSH_ALL_KEY = "push_all_v1";
+const PUSH_VAPID_KEY = "push_vapid_v1";
+const PUSH_SUBJECT = "https://own.66557.xyz";
+
+function b64uEncode(buf) {
+  const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+  let s = "";
+  for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function b64uDecode(str) {
+  const s = String(str || "").replace(/-/g, "+").replace(/_/g, "/");
+  const pad = s.length % 4 ? "=".repeat(4 - (s.length % 4)) : "";
+  const bin = atob(s + pad);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+function concatBytes(...arrs) {
+  const total = arrs.reduce((a, b) => a + b.length, 0);
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (const a of arrs) { out.set(a, off); off += a.length; }
+  return out;
+}
+async function sha256Hex(text) {
+  const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(d)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function getVapid(env) {
+  const raw = await env.OWN_KV.get(PUSH_VAPID_KEY);
+  if (raw) {
+    try {
+      const v = JSON.parse(raw);
+      if (v && v.jwk && v.publicKey) return v;
+    } catch (e) {}
+  }
+  const kp = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+  const jwk = await crypto.subtle.exportKey("jwk", kp.privateKey);
+  const pubRaw = new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey));
+  const v = { jwk, publicKey: b64uEncode(pubRaw) };
+  await env.OWN_KV.put(PUSH_VAPID_KEY, JSON.stringify(v));
+  return v;
+}
+
+async function vapidAuthHeader(env, endpoint) {
+  const v = await getVapid(env);
+  const aud = new URL(endpoint).origin;
+  const enc = new TextEncoder();
+  const header = b64uEncode(enc.encode(JSON.stringify({ typ: "JWT", alg: "ES256" })));
+  const payload = b64uEncode(enc.encode(JSON.stringify({ aud, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: PUSH_SUBJECT })));
+  const unsigned = header + "." + payload;
+  const key = await crypto.subtle.importKey("jwk", v.jwk, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const sig = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, enc.encode(unsigned)));
+  return "vapid t=" + unsigned + "." + b64uEncode(sig) + ", k=" + v.publicKey;
+}
+
+async function hkdf(salt, ikm, info, lenBytes) {
+  const key = await crypto.subtle.importKey("raw", ikm, "HKDF", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt, info }, key, lenBytes * 8);
+  return new Uint8Array(bits);
+}
+
+async function encryptPushPayload(sub, plaintextStr) {
+  const enc = new TextEncoder();
+  const uaPublic = b64uDecode(sub.keys.p256dh);
+  const authSecret = b64uDecode(sub.keys.auth);
+  const uaKey = await crypto.subtle.importKey("raw", uaPublic, { name: "ECDH", namedCurve: "P-256" }, false, []);
+  const asKp = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]);
+  const asPublic = new Uint8Array(await crypto.subtle.exportKey("raw", asKp.publicKey));
+  const ecdhSecret = new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: uaKey }, asKp.privateKey, 256));
+  const keyInfo = concatBytes(enc.encode("WebPush: info\0"), uaPublic, asPublic);
+  const ikm = await hkdf(authSecret, ecdhSecret, keyInfo, 32);
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const cek = await hkdf(salt, ikm, enc.encode("Content-Encoding: aes128gcm\0"), 16);
+  const nonce = await hkdf(salt, ikm, enc.encode("Content-Encoding: nonce\0"), 12);
+  const plain = concatBytes(enc.encode(plaintextStr), new Uint8Array([2]));
+  const aesKey = await crypto.subtle.importKey("raw", cek, { name: "AES-GCM" }, false, ["encrypt"]);
+  const cipher = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce }, aesKey, plain));
+  const rs = new Uint8Array([0, 0, 0x10, 0]); // 4096
+  return concatBytes(salt, rs, new Uint8Array([asPublic.length]), asPublic, cipher);
+}
+
+async function sendWebPush(env, sub, msgObj) {
+  const body = await encryptPushPayload(sub, JSON.stringify(msgObj));
+  const res = await fetch(sub.endpoint, {
+    method: "POST",
+    headers: {
+      Authorization: await vapidAuthHeader(env, sub.endpoint),
+      "Content-Encoding": "aes128gcm",
+      "Content-Type": "application/octet-stream",
+      TTL: "3600",
+      Urgency: "high"
+    },
+    body
+  });
+  return res.status;
+}
+
+function isValidSubscription(s) {
+  if (!s || typeof s !== "object") return false;
+  if (typeof s.endpoint !== "string" || !/^https:\/\//.test(s.endpoint) || s.endpoint.length > 1024) return false;
+  if (!s.keys || typeof s.keys.p256dh !== "string" || typeof s.keys.auth !== "string") return false;
+  return true;
+}
+
+function cleanSchedule(list) {
+  if (!Array.isArray(list)) return [];
+  const now = Date.now();
+  return list
+    .filter((x) => x && Number.isFinite(Number(x.ts)) && Number(x.ts) > now - 120000 && Number(x.ts) < now + 15 * 86400000)
+    .slice(0, 400)
+    .map((x) => ({
+      ts: Math.floor(Number(x.ts)),
+      title: String(x.title || "own 提醒").slice(0, 80),
+      body: String(x.body || "").slice(0, 200),
+      tag: String(x.tag || "").slice(0, 120)
+    }));
+}
+
+async function readPushAll(env) {
+  const raw = await env.OWN_KV.get(PUSH_ALL_KEY);
+  if (!raw) return {};
+  try { return JSON.parse(raw) || {}; } catch (e) { return {}; }
+}
+
+async function handlePushApi(request, env, url) {
+  if (!env.OWN_KV) return jsonRes({ ok: false, error: "尚未绑定 OWN_KV" }, 500);
+  const p = url.pathname;
+  if (p === "/api/push/vapid") {
+    const v = await getVapid(env);
+    return jsonRes({ ok: true, publicKey: v.publicKey });
+  }
+  if (request.method !== "POST") return jsonRes({ ok: false, error: "仅支持 POST" }, 405);
+  const origin = request.headers.get("Origin") || "";
+  if (origin && origin !== url.origin) return jsonRes({ ok: false, error: "拒绝跨站调用" }, 403);
+  let body;
+  try { body = await request.json(); } catch (e) { return jsonRes({ ok: false, error: "JSON 无效" }, 400); }
+  const sub = body && body.subscription;
+  if (!isValidSubscription(sub)) return jsonRes({ ok: false, error: "推送订阅无效" }, 400);
+  const id = (await sha256Hex(sub.endpoint)).slice(0, 32);
+
+  if (p === "/api/push/subscribe") {
+    const all = await readPushAll(env);
+    const ids = Object.keys(all);
+    if (!all[id] && ids.length >= 30) {
+      // 清理最久未更新的订阅，防止无限增长
+      ids.sort((a, b) => (all[a].updatedAt || 0) - (all[b].updatedAt || 0));
+      delete all[ids[0]];
+    }
+    all[id] = {
+      sub: { endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } },
+      schedule: cleanSchedule(body.schedule),
+      updatedAt: Date.now()
+    };
+    await env.OWN_KV.put(PUSH_ALL_KEY, JSON.stringify(all));
+    return jsonRes({ ok: true, id, count: all[id].schedule.length });
+  }
+  if (p === "/api/push/unsubscribe") {
+    const all = await readPushAll(env);
+    if (all[id]) {
+      delete all[id];
+      await env.OWN_KV.put(PUSH_ALL_KEY, JSON.stringify(all));
+    }
+    return jsonRes({ ok: true });
+  }
+  if (p === "/api/push/test") {
+    try {
+      const status = await sendWebPush(env, sub, {
+        title: "own 测试通知",
+        body: "推送已开启，锁屏或关闭页面也能按时收到提醒 ✅",
+        tag: "own-test-" + Date.now(),
+        url: "/?tab=todo"
+      });
+      return jsonRes({ ok: status >= 200 && status < 300, status });
+    } catch (err) {
+      return jsonRes({ ok: false, error: err.message || "发送失败" }, 500);
+    }
+  }
+  return jsonRes({ ok: false, error: "未知接口" }, 404);
+}
+
+async function runPushCron(event, env) {
+  if (!env.OWN_KV) return;
+  const all = await readPushAll(env);
+  const ids = Object.keys(all);
+  if (!ids.length) return;
+  const base = Number(event && event.scheduledTime) || Date.now();
+  const minStart = Math.floor(base / 60000) * 60000;
+  const winStart = minStart; // scheduledTime 恒为整分钟，按“本分钟”精确匹配，避免重复推送
+  const winEnd = minStart + 60000;
+  let dirty = false;
+  const sentTags = {};
+  for (const id of ids) {
+    const rec = all[id];
+    if (!rec || !rec.sub || !Array.isArray(rec.schedule)) continue;
+    const lastSent = Number(rec.lastSentTs) || 0;
+    const due = rec.schedule.filter((x) => x.ts >= winStart && x.ts < winEnd && x.ts <= base + 5000 && x.ts > lastSent);
+    for (const item of due) {
+      const dedupe = id + "|" + item.tag + "|" + item.ts;
+      if (sentTags[dedupe]) continue;
+      sentTags[dedupe] = true;
+      try {
+        const status = await sendWebPush(env, rec.sub, { title: item.title, body: item.body, tag: item.tag || ("own-" + item.ts), url: "/?tab=todo" });
+        if (status === 404 || status === 410) {
+          delete all[id];
+          dirty = true;
+          break;
+        }
+      } catch (e) {}
+    }
+    if (all[id] && due.length) {
+      all[id].lastSentTs = Math.max(...due.map((x) => x.ts));
+      all[id].schedule = rec.schedule.filter((x) => x.ts > all[id].lastSentTs);
+      dirty = true;
+    }
+  }
+  if (dirty) await env.OWN_KV.put(PUSH_ALL_KEY, JSON.stringify(all));
+}
+
 export default {
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(runPushCron(event, env));
+  },
+
   async fetch(request, env) {
     const url = new URL(request.url);
     const p = url.pathname;
+    if (p.startsWith("/api/push/")) {
+      return handlePushApi(request, env, url);
+    }
     if (
       p === "/worker.js" ||
       p === "/wrangler.toml" ||
