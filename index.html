@@ -9058,18 +9058,42 @@
       var fab = document.getElementById('focus-fab');
       if (fab) {
         if (focusState.running || focusState.startedOnce) {
+          var wasHidden = fab.style.display === 'none' || !fab.style.display;
           fab.style.display = 'flex';
-          fab.innerHTML =
-            '<span class="focus-fab-grip" title="按住拖动位置">⋮⋮</span>' +
-            '<span style="width:10px;height:10px;border-radius:50%;background:' + col + ';flex-shrink:0;"></span>' +
-            '<div style="cursor:pointer;min-width:0;" onclick="if(window._fabJustDragged)return;state.tab=\'todo\';state.todoView=\'focus\';renderNav();renderView();">' +
-              '<div style="font-weight:800;font-size:13px;font-variant-numeric:tabular-nums;color:' + col + ';">' + clockStr + '</div>' +
-              (focusState.taskTitle ? '<div style="font-size:10px;color:var(--text-muted);max-width:110px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(focusState.taskTitle) + '</div>' : '') +
-            '</div>' +
-            '<button type="button" class="btn-xs" aria-label="暂停或继续专注" onclick="if(window._fabJustDragged)return;toggleFocusRunning()">' + (focusState.running ? uiIcon('pause', 12) : uiIcon('play', 12)) + '</button>' +
-            '<button type="button" class="btn-xs" aria-label="沉浸模式" onclick="if(window._fabJustDragged)return;focusState.immersive=true;renderFocusUiSync();">' + uiIcon('maximize', 12) + '</button>' +
-            '<button type="button" class="btn-xs" style="color:var(--danger);" aria-label="停止专注" onclick="if(window._fabJustDragged)return;stopFocusTimer()">×</button>';
-          applySavedFocusFabPos(fab);
+          if (!fab.querySelector('#fab-clock')) {
+            fab.innerHTML =
+              '<span class="focus-fab-grip" title="按住拖动位置">⋮⋮</span>' +
+              '<span id="fab-dot" style="width:10px;height:10px;border-radius:50%;flex-shrink:0;"></span>' +
+              '<div style="cursor:pointer;min-width:0;" onclick="if(window._fabJustDragged)return;state.tab=\'todo\';state.todoView=\'focus\';renderNav();renderView();">' +
+                '<div id="fab-clock" style="font-weight:800;font-size:13px;font-variant-numeric:tabular-nums;"></div>' +
+                '<div id="fab-task" style="font-size:10px;color:var(--text-muted);max-width:110px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:none;"></div>' +
+              '</div>' +
+              '<button type="button" id="fab-toggle-btn" class="btn-xs" aria-label="暂停或继续专注" onclick="if(window._fabJustDragged)return;toggleFocusRunning()"></button>' +
+              '<button type="button" class="btn-xs" aria-label="沉浸模式" onclick="if(window._fabJustDragged)return;focusState.immersive=true;renderFocusUiSync();">' + uiIcon('maximize', 12) + '</button>' +
+              '<button type="button" class="btn-xs" style="color:var(--danger);" aria-label="停止专注" onclick="if(window._fabJustDragged)return;stopFocusTimer()">×</button>';
+          }
+          var dotEl = fab.querySelector('#fab-dot');
+          if (dotEl) dotEl.style.background = col;
+          var clkEl = fab.querySelector('#fab-clock');
+          if (clkEl) { clkEl.textContent = clockStr; clkEl.style.color = col; }
+          var tskEl = fab.querySelector('#fab-task');
+          if (tskEl) {
+            if (focusState.taskTitle) {
+              tskEl.textContent = focusState.taskTitle;
+              tskEl.style.display = 'block';
+            } else {
+              tskEl.style.display = 'none';
+            }
+          }
+          var togEl = fab.querySelector('#fab-toggle-btn');
+          if (togEl) {
+            var wantState = focusState.running ? '1' : '0';
+            if (togEl.getAttribute('data-run') !== wantState) {
+              togEl.setAttribute('data-run', wantState);
+              togEl.innerHTML = focusState.running ? uiIcon('pause', 12) : uiIcon('play', 12);
+            }
+          }
+          if (wasHidden && !fab._isDragging) applySavedFocusFabPos(fab);
         } else {
           fab.style.display = 'none';
         }
@@ -10220,6 +10244,7 @@
         if (target && target.closest && target.closest('button')) return;
         var rect = fab.getBoundingClientRect();
         dragging = true;
+        fab._isDragging = true;
         moved = false;
         startX = clientX;
         startY = clientY;
@@ -10230,7 +10255,7 @@
         if (!dragging) return;
         var dx = clientX - startX;
         var dy = clientY - startY;
-        if (!moved && Math.hypot(dx, dy) < 6) return;
+        if (!moved && Math.hypot(dx, dy) < 5) return;
         moved = true;
         if (ev && ev.cancelable) ev.preventDefault();
         fab.classList.add('dragging');
@@ -10247,10 +10272,11 @@
       function onUp() {
         if (!dragging) return;
         dragging = false;
+        fab._isDragging = false;
         fab.classList.remove('dragging');
         if (moved) {
           window._fabJustDragged = true;
-          setTimeout(function () { window._fabJustDragged = false; }, 180);
+          setTimeout(function () { window._fabJustDragged = false; }, 220);
           try {
             var rect = fab.getBoundingClientRect();
             localStorage.setItem('own_focus_fab_pos', JSON.stringify({ x: Math.round(rect.left), y: Math.round(rect.top) }));
@@ -10258,26 +10284,27 @@
         }
       }
 
-      if ('PointerEvent' in window) {
-        fab.addEventListener('pointerdown', function (e) {
-          onDown(e.clientX, e.clientY, e.target);
-          if (dragging && fab.setPointerCapture) { try { fab.setPointerCapture(e.pointerId); } catch (err) {} }
-        });
-        fab.addEventListener('pointermove', function (e) { onMove(e.clientX, e.clientY, e); });
-        fab.addEventListener('pointerup', onUp);
-        fab.addEventListener('pointercancel', onUp);
-      } else {
-        fab.addEventListener('touchstart', function (e) {
-          if (!e.touches || !e.touches[0]) return;
-          onDown(e.touches[0].clientX, e.touches[0].clientY, e.target);
-        }, { passive: true });
-        window.addEventListener('touchmove', function (e) {
-          if (!dragging || !e.touches || !e.touches[0]) return;
-          onMove(e.touches[0].clientX, e.touches[0].clientY, e);
-        }, { passive: false });
-        window.addEventListener('touchend', onUp);
-      }
-      window.addEventListener('resize', function () { applySavedFocusFabPos(fab); });
+      fab.addEventListener('touchstart', function (e) {
+        if (!e.touches || !e.touches[0]) return;
+        onDown(e.touches[0].clientX, e.touches[0].clientY, e.target);
+      }, { passive: true });
+      window.addEventListener('touchmove', function (e) {
+        if (!dragging || !e.touches || !e.touches[0]) return;
+        onMove(e.touches[0].clientX, e.touches[0].clientY, e);
+      }, { passive: false });
+      window.addEventListener('touchend', onUp);
+      window.addEventListener('touchcancel', onUp);
+
+      fab.addEventListener('mousedown', function (e) {
+        if (e.button !== 0) return;
+        onDown(e.clientX, e.clientY, e.target);
+      });
+      window.addEventListener('mousemove', function (e) {
+        if (!dragging) return;
+        onMove(e.clientX, e.clientY, e);
+      });
+      window.addEventListener('mouseup', onUp);
+      window.addEventListener('resize', function () { if (!fab._isDragging) applySavedFocusFabPos(fab); });
     }
 
     function checkRemindersForMinute(now, lateMin) {
