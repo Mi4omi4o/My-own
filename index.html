@@ -7180,12 +7180,19 @@
                 '<label style="font-size:12px;">日期（留空 = 未排程）<div style="display:flex;gap:6px;margin-top:4px;align-items:center;"><input id="tk-date" class="field-input" type="date" value="' + esc(initDate) + '" style="flex:1;min-width:0;" /><button type="button" class="btn-xs" style="white-space:nowrap;flex-shrink:0;padding:8px 12px;" onclick="document.getElementById(\'tk-date\').value=\'\'">清空</button></div></label>' +
                 '<label style="font-size:12px;">提醒时间（选填）<input id="tk-remind" class="field-input" type="time" value="' + esc(ex && ex.reminderTime || '') + '" style="margin-top:4px;" /></label>' +
               '</div>' +
-              '<div>' +
-                '<div class="modal-grid-2">' +
-                  '<label style="font-size:12px;">开始时间（留空 = 全天）<input id="tk-start" class="field-input" type="time" value="' + esc(initStart) + '" style="margin-top:4px;" /></label>' +
-                  '<label style="font-size:12px;">结束时间<input id="tk-end" class="field-input" type="time" value="' + esc(initEnd) + '" style="margin-top:4px;" /></label>' +
+              '<div class="sub-surface" style="padding:10px 12px;display:flex;flex-direction:column;gap:8px;">' +
+                '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
+                  '<span style="font-size:12px;font-weight:600;color:var(--text-primary);">时间段（留空 = 全天）</span>' +
+                  '<label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;cursor:pointer;color:var(--text-secondary);"><input id="tk-nextday" type="checkbox" ' + (initNextDay ? 'checked' : '') + ' /><span>次日结束</span></label>' +
                 '</div>' +
-                '<label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;margin-top:8px;cursor:pointer;color:var(--text-secondary);"><input id="tk-nextday" type="checkbox" ' + (initNextDay ? 'checked' : '') + ' /><span>跨午夜（次日结束）</span></label>' +
+                '<div style="display:flex;align-items:center;gap:10px;">' +
+                  '<span style="font-size:12px;color:var(--text-secondary);width:52px;flex-shrink:0;">开始时间</span>' +
+                  '<input id="tk-start" class="field-input" type="time" value="' + esc(initStart) + '" style="flex:1;min-width:0;" />' +
+                '</div>' +
+                '<div style="display:flex;align-items:center;gap:10px;">' +
+                  '<span style="font-size:12px;color:var(--text-secondary);width:52px;flex-shrink:0;">结束时间</span>' +
+                  '<input id="tk-end" class="field-input" type="time" value="' + esc(initEnd) + '" style="flex:1;min-width:0;" />' +
+                '</div>' +
               '</div>' +
               '<div class="modal-grid-2 stack-sm">' +
                 '<label style="font-size:12px;">重复规则<select id="tk-repeat" class="field-select" style="margin-top:4px;">' +
@@ -9025,7 +9032,7 @@
                 '<label style="font-size:12px;">开始节次<input id="ttc-sp" type="number" min="1" max="12" class="field-input" value="' + initSp + '" style="margin-top:4px;" /></label>' +
                 '<label style="font-size:12px;">结束节次<input id="ttc-ep" type="number" min="1" max="12" class="field-input" value="' + initEp + '" style="margin-top:4px;" /></label>' +
               '</div>' +
-              '<div class="modal-grid-2">' +
+              '<div class="modal-grid-2 stack-sm">' +
                 '<label style="font-size:12px;">自定义开始时间<input id="ttc-st" type="time" class="field-input" value="' + esc(ex && ex.startTime || '') + '" style="margin-top:4px;" /></label>' +
                 '<label style="font-size:12px;">自定义结束时间<input id="ttc-et" type="time" class="field-input" value="' + esc(ex && ex.endTime || '') + '" style="margin-top:4px;" /></label>' +
               '</div>' +
