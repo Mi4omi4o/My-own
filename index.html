@@ -8308,24 +8308,48 @@
       return 'rgb(' + r + ',' + g + ',' + b + ')';
     }
 
-    function playFocusBeep() {
+    var _sharedAudioCtx = null;
+    function unlockSharedAudio() {
       try {
         var Ctx = window.AudioContext || window.webkitAudioContext;
-        if (!Ctx) return;
-        var ctx = new Ctx();
-        [523.25, 659.25, 783.99].forEach(function (freq, idx) {
-          var osc = ctx.createOscillator();
-          var gain = ctx.createGain();
-          osc.type = 'sine';
-          osc.frequency.value = freq;
-          gain.gain.setValueAtTime(0.001, ctx.currentTime + idx * 0.18);
-          gain.gain.exponentialRampToValueAtTime(0.16, ctx.currentTime + idx * 0.18 + 0.03);
-          gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + idx * 0.18 + 0.35);
-          osc.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start(ctx.currentTime + idx * 0.18);
-          osc.stop(ctx.currentTime + idx * 0.18 + 0.38);
-        });
+        if (!Ctx) return null;
+        if (!_sharedAudioCtx) _sharedAudioCtx = new Ctx();
+        if (_sharedAudioCtx.state === 'suspended') {
+          _sharedAudioCtx.resume().catch(function () {});
+        }
+        return _sharedAudioCtx;
+      } catch (e) { return null; }
+    }
+    ['pointerdown', 'touchstart', 'click'].forEach(function (evName) {
+      document.addEventListener(evName, unlockSharedAudio, { passive: true });
+    });
+
+    function playFocusBeep() {
+      try {
+        var ctx = unlockSharedAudio();
+        if (!ctx) return;
+        var run = function () {
+          var baseT = ctx.currentTime + 0.02;
+          [587.33, 880.0, 1174.66, 880.0, 1174.66].forEach(function (freq, idx) {
+            var t0 = baseT + idx * 0.16;
+            var osc = ctx.createOscillator();
+            var gain = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.value = freq;
+            gain.gain.setValueAtTime(0.001, t0);
+            gain.gain.exponentialRampToValueAtTime(0.32, t0 + 0.025);
+            gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.32);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(t0);
+            osc.stop(t0 + 0.35);
+          });
+        };
+        if (ctx.state === 'suspended' && ctx.resume) {
+          ctx.resume().then(run).catch(run);
+        } else {
+          run();
+        }
       } catch (e) {}
     }
 
@@ -9050,8 +9074,8 @@
                   '<div style="font-size:12px;font-weight:600;color:var(--text-primary);">' + esc(getPushStatusText()) + '</div>' +
                   '<div style="display:flex;flex-wrap:wrap;gap:6px;">' +
                     (localStorage.getItem('own_push_on') === '1' && ('Notification' in window) && Notification.permission === 'granted'
-                      ? '<button type="button" class="btn-xs" onclick="sendTestPush()">发送测试通知</button><button type="button" class="btn-xs" onclick="syncPushSchedule(true).then(function(ok){showToast(ok?\'提醒计划已同步\':\'同步失败\', ok?\'ok\':\'err\');})">重新同步提醒</button><button type="button" class="btn-xs" style="color:var(--danger);" onclick="disablePushNotify()">关闭推送</button>'
-                      : '<button type="button" class="btn-dark" style="padding:6px 12px;font-size:12px;" onclick="enablePushNotify()">开启推送通知</button>') +
+                      ? '<button type="button" class="btn-xs" onclick="sendTestPush()">发送测试通知</button><button type="button" class="btn-xs" onclick="playFocusBeep();showToast(\'已播放页面提示音\',\'ok\')">测试页面提示音</button><button type="button" class="btn-xs" onclick="syncPushSchedule(true).then(function(ok){showToast(ok?\'提醒计划已同步\':\'同步失败\', ok?\'ok\':\'err\');})">重新同步提醒</button><button type="button" class="btn-xs" style="color:var(--danger);" onclick="disablePushNotify()">关闭推送</button>'
+                      : '<button type="button" class="btn-dark" style="padding:6px 12px;font-size:12px;" onclick="enablePushNotify()">开启推送通知</button><button type="button" class="btn-xs" onclick="playFocusBeep();showToast(\'已播放页面提示音\',\'ok\')">测试页面提示音</button>') +
                   '</div>' +
                   '<div style="font-size:11px;color:var(--text-muted);line-height:1.5;">每日提醒、任务提醒、课前提醒和番茄钟结束都会推送；已关联云同步令牌，在电脑上完成任务后手机不会再误推。</div>' +
                 '</div>' +
