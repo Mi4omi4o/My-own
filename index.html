@@ -8059,7 +8059,7 @@
                       var inWk = !!wkSet[c.date];
                       var isT = c.date === today;
                       var hasItems = getActiveTasksForDate(c.date, { scope: 'date' }).length + getExternalEventsForDate(c.date).length > 0;
-                      return '<button type="button" onclick="setTodoDate(\'' + c.date + '\')" style="border:1px solid ' + (inWk ? 'var(--accent)' : 'transparent') + ';border-radius:8px;padding:5px 0;font-size:11px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;background:' + (inWk ? 'var(--accent-soft)' : 'transparent') + ';color:' + (isT ? 'var(--accent)' : (c.inMonth ? 'var(--text-primary)' : 'var(--text-muted)')) + ';font-weight:' + (isT || inWk ? '700' : '400') + ';opacity:' + (c.inMonth ? '1' : '0.45') + ';">' +
+                      return '<button type="button" onclick="' + (inWk ? ('state.todoSelectedDate=\'' + c.date + '\';state.todoView=\'day\';renderView();') : ('setTodoDate(\'' + c.date + '\')')) + '" style="border:1px solid ' + (inWk ? 'var(--accent)' : 'transparent') + ';border-radius:8px;padding:5px 0;font-size:11px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;background:' + (inWk ? 'var(--accent-soft)' : 'transparent') + ';color:' + (isT ? 'var(--accent)' : (c.inMonth ? 'var(--text-primary)' : 'var(--text-muted)')) + ';font-weight:' + (isT || inWk ? '700' : '400') + ';opacity:' + (c.inMonth ? '1' : '0.45') + ';">' +
                         '<span>' + c.day + '</span>' +
                         '<span style="width:4px;height:4px;border-radius:50%;background:' + (hasItems ? 'var(--accent)' : 'transparent') + ';"></span>' +
                       '</button>';
@@ -8074,10 +8074,10 @@
                     var isSel = wd === selDate;
                     var dTasks = getActiveTasksForDate(wd, { scope: 'date' });
                     var dExts = getExternalEventsForDate(wd);
-                    return '<div style="background:var(--bg-card);border:1px solid ' + (isT || isSel ? 'var(--accent)' : 'var(--border-subtle)') + ';border-radius:9px;padding:4px 3px;min-height:170px;display:flex;flex-direction:column;gap:3px;min-width:0;">' +
+                    return '<div onclick="state.todoSelectedDate=\'' + wd + '\';state.todoView=\'day\';renderView();" title="点击进入当日视图" style="cursor:pointer;background:var(--bg-card);border:1px solid ' + (isT || isSel ? 'var(--accent)' : 'var(--border-subtle)') + ';border-radius:9px;padding:4px 3px;min-height:170px;display:flex;flex-direction:column;gap:3px;min-width:0;">' +
                       '<div style="display:flex;justify-content:space-between;align-items:center;padding-bottom:3px;border-bottom:1px solid var(--border-subtle);">' +
                         '<button type="button" onclick="state.todoSelectedDate=\'' + wd + '\';state.todoView=\'day\';renderView();" style="border:none;background:none;padding:0;cursor:pointer;font-size:11px;font-weight:800;color:' + (isT ? 'var(--accent)' : 'var(--text-primary)') + ';" title="点击进入当日视图">' + c.day + (isT ? '·今' : '') + '</button>' +
-                        '<button type="button" onclick="openTaskForm(null, { date: \'' + wd + '\' })" style="border:none;background:none;padding:0 2px;cursor:pointer;font-size:12px;line-height:1;color:var(--text-muted);" title="当日新建">+</button>' +
+                        '<button type="button" onclick="event.stopPropagation();openTaskForm(null, { date: \'' + wd + '\' })" style="border:none;background:none;padding:0 2px;cursor:pointer;font-size:12px;line-height:1;color:var(--text-muted);" title="当日新建">+</button>' +
                       '</div>' +
                       dExts.map(function (ev) {
                         var ep = getEventPalette(ev, ttColorMapWk);
@@ -8087,7 +8087,7 @@
                         var done = isTaskDoneOnDate(t, wd);
                         var tp = t.color ? resolveColorPair(t.color) : null;
                         var tStyle = tp ? ('border-left-color:' + tp.fg + ';background:' + tp.bg + ';color:' + tp.fg + ';') : '';
-                        return '<div class="month-mini-task ' + (tp ? '' : ('q-' + esc(t.quadrant))) + '" onclick="openTaskForm(\'' + encArg(t.id) + '\')" style="cursor:pointer;' + tStyle + (done ? 'opacity:0.45;text-decoration:line-through;' : '') + '">' + esc(t.title) + '</div>';
+                        return '<div class="month-mini-task ' + (tp ? '' : ('q-' + esc(t.quadrant))) + '" onclick="event.stopPropagation();openTaskForm(\'' + encArg(t.id) + '\')" style="cursor:pointer;' + tStyle + (done ? 'opacity:0.45;text-decoration:line-through;' : '') + '">' + esc(t.title) + '</div>';
                       }).join('') +
                       (dExts.length === 0 && dTasks.length === 0 ? '<div style="font-size:10px;color:var(--text-muted);text-align:center;margin-top:8px;opacity:0.5;">—</div>' : '') +
                     '</div>';
@@ -8108,7 +8108,7 @@
                 '<thead><tr><th style="width:48px;">时间</th>' +
                   wkDates.map(function (wd) {
                     var dObj = parseDateLocal(wd);
-                    return '<th style="' + (wd === today ? 'color:var(--accent);' : '') + '">周' + getWeekdayChar(dObj.getDay()) + ' ' + dObj.getDate() + '</th>';
+                    return '<th onclick="state.todoSelectedDate=\'' + wd + '\';state.todoView=\'day\';renderView();" title="点击进入当日视图" style="cursor:pointer;' + (wd === today ? 'color:var(--accent);' : '') + '">周' + getWeekdayChar(dObj.getDay()) + ' ' + dObj.getDate() + '</th>';
                   }).join('') +
                 '</tr></thead>' +
                 '<tbody>' +
