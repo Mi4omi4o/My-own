@@ -186,7 +186,8 @@
       position: sticky;
       top: 0;
       z-index: 35;
-      padding: 10px 14px 0;
+      padding: calc(10px + env(safe-area-inset-top)) 14px 4px;
+      background: linear-gradient(to bottom, var(--bg-base) 74%, transparent);
     }
     .top-bar {
       background: var(--glass-chrome);
@@ -1806,7 +1807,7 @@
 
     var LOCAL_FALLBACK_KEY = 'LIFE_WARDROBE_WORKBENCH_DATA_V3';
     var TOKEN_KEY = 'OWN_ACTIVE_SYNC_TOKEN_V1';
-    var THEME_KEY = 'OWN_THEME_PREF_V1';
+    var THEME_KEY = 'OWN_THEME_PREF_V2';
 
     var SVG_ICONS = {
       dashboard: '<rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/>',
@@ -1851,31 +1852,71 @@
       return '<span class="ui-ico" style="' + sz + '" aria-hidden="true"><svg viewBox="0 0 24 24">' + path + '</svg></span>';
     }
 
-    function getResolvedTheme() {
+    function getSystemTheme() {
+      try {
+        if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) return 'dark';
+      } catch (e) {}
+      return 'light';
+    }
+
+    function getThemePref() {
       var saved = '';
       try { saved = localStorage.getItem(THEME_KEY) || ''; } catch (e) {}
-      if (saved === 'dark' || saved === 'light') return saved;
-      return 'dark';
+      if (saved === 'dark' || saved === 'light' || saved === 'system') return saved;
+      return 'system';
+    }
+
+    function getResolvedTheme() {
+      var pref = getThemePref();
+      if (pref === 'dark' || pref === 'light') return pref;
+      return getSystemTheme();
     }
 
     function applyTheme(mode) {
-      var resolved = (mode === 'dark' || mode === 'light') ? mode : getResolvedTheme();
+      var pref = (mode === 'dark' || mode === 'light' || mode === 'system') ? mode : getThemePref();
+      var resolved = pref === 'system' ? getSystemTheme() : pref;
       document.documentElement.setAttribute('data-theme', resolved);
       var meta = document.querySelector('meta[name="theme-color"]');
       if (meta) meta.setAttribute('content', resolved === 'dark' ? '#131210' : '#F4EFE6');
       var btn = document.getElementById('theme-toggle-btn');
       if (btn) {
         btn.innerHTML = uiIcon(resolved === 'dark' ? 'sun' : 'moon', 16);
-        btn.title = resolved === 'dark' ? '切换为暖纸浅色模式' : '切换为暖炭灰暗黑模式';
+        btn.title = pref === 'system'
+          ? ('当前：跟随系统（' + (resolved === 'dark' ? '深色' : '浅色') + '），点击手动切换')
+          : ('当前：手动' + (resolved === 'dark' ? '深色' : '浅色') + '，点击切换');
       }
     }
 
     function toggleTheme() {
-      var cur = document.documentElement.getAttribute('data-theme') || getResolvedTheme();
-      var next = cur === 'dark' ? 'light' : 'dark';
+      var pref = getThemePref();
+      var cur = getResolvedTheme();
+      var next;
+      if (pref === 'system') next = cur === 'dark' ? 'light' : 'dark';
+      else if ((pref === 'light' && cur === 'light') || (pref === 'dark' && cur === 'dark')) {
+        next = (pref === getSystemTheme()) ? (pref === 'dark' ? 'light' : 'dark') : 'system';
+      } else {
+        next = 'system';
+      }
       try { localStorage.setItem(THEME_KEY, next); } catch (e) {}
       applyTheme(next);
+      var msg = next === 'system'
+        ? ('已设为跟随系统（当前' + (getSystemTheme() === 'dark' ? '深色' : '浅色') + '）')
+        : ('已手动切换为' + (next === 'dark' ? '深色模式' : '浅色模式') + '（再点恢复跟随系统）');
+      if (typeof showToast === 'function') showToast(msg);
     }
+
+    (function () {
+      try {
+        var mq = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
+        if (mq) {
+          var onSysThemeChange = function () {
+            if (getThemePref() === 'system') applyTheme('system');
+          };
+          if (mq.addEventListener) mq.addEventListener('change', onSysThemeChange);
+          else if (mq.addListener) mq.addListener(onSysThemeChange);
+        }
+      } catch (e) {}
+    })();
 
     var DEFAULT_LOCATIONS_5 = {
       '电脑房': {
