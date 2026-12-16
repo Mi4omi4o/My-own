@@ -1536,7 +1536,7 @@
       z-index: 95;
       display: none;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
       padding: 8px 12px;
       border-radius: 999px;
       background: var(--glass-elevated);
@@ -1544,10 +1544,71 @@
       -webkit-backdrop-filter: var(--blur-chrome);
       border: 1px solid var(--border-glass);
       box-shadow: var(--shadow-elevated);
-      max-width: calc(100vw - 32px);
+      max-width: calc(100vw - 16px);
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      cursor: grab;
+    }
+    .focus-fab.dragging {
+      cursor: grabbing;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.28);
+      transform: scale(1.03);
+    }
+    .focus-fab-grip {
+      color: var(--text-muted);
+      font-size: 13px;
+      line-height: 1;
+      letter-spacing: -1px;
+      opacity: 0.65;
+      padding-right: 2px;
+      flex-shrink: 0;
     }
     @media (min-width: 768px) {
       .focus-fab { bottom: 20px; right: 20px; }
+    }
+    /* 页面内强提醒弹窗 */
+    .rem-alert-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 260;
+      background: rgba(10, 9, 8, 0.56);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+    }
+    .rem-alert-card {
+      width: 100%;
+      max-width: 380px;
+      background: var(--glass-elevated);
+      border: 1.5px solid var(--accent);
+      border-radius: 24px;
+      padding: 20px 18px 16px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 10px;
+    }
+    .rem-alert-bell {
+      width: 52px;
+      height: 52px;
+      border-radius: 50%;
+      background: var(--accent-soft);
+      color: var(--accent);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 24px;
+      animation: remPulse 1.4s ease-in-out infinite;
+    }
+    @keyframes remPulse {
+      0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(217, 119, 87, 0.45); }
+      50% { transform: scale(1.08); box-shadow: 0 0 0 12px rgba(217, 119, 87, 0); }
     }
     .focus-immersive {
       position: fixed;
@@ -1728,6 +1789,7 @@
   <div id="focus-fab" class="focus-fab"></div>
   <div id="focus-immersive-root" style="display:none;"></div>
   <div id="modal-root" style="display:none;"></div>
+  <div id="reminder-alert-root" style="display:none;"></div>
   <div id="toast-root" class="toast-container"></div>
 
   <script>
@@ -2332,7 +2394,8 @@
       shortBreakMin: 5,
       longBreakMin: 15,
       longBreakInterval: 4,
-      autoStartNext: false
+      autoStartNext: false,
+      classRemindBefore: 10
     };
 
     var TODO_QUADRANTS = [
@@ -2352,6 +2415,7 @@
       s.longBreakMin = Math.max(1, Math.min(90, Number(s.longBreakMin) || 15));
       s.longBreakInterval = Math.max(1, Math.min(12, Number(s.longBreakInterval) || 4));
       s.autoStartNext = !!s.autoStartNext;
+      s.classRemindBefore = [0, 5, 10, 15, 30].indexOf(Number(s.classRemindBefore)) >= 0 ? Number(s.classRemindBefore) : 10;
       return s;
     }
 
@@ -7179,7 +7243,15 @@
               '</div>' +
               '<div class="modal-grid-2 stack-sm">' +
                 '<label style="font-size:12px;">日期（留空 = 未排程）<div style="display:flex;gap:6px;margin-top:4px;align-items:center;"><input id="tk-date" class="field-input" type="date" value="' + esc(initDate) + '" style="flex:1;min-width:0;" /><button type="button" class="btn-xs" style="white-space:nowrap;flex-shrink:0;padding:8px 12px;" onclick="document.getElementById(\'tk-date\').value=\'\'">清空</button></div></label>' +
-                '<label style="font-size:12px;">提醒时间（选填）<input id="tk-remind" class="field-input" type="time" value="' + esc(ex && ex.reminderTime || '') + '" style="margin-top:4px;" /></label>' +
+                '<div style="font-size:12px;">提醒时间（选填）' +
+                  '<input id="tk-remind" class="field-input" type="time" value="' + esc(ex && ex.reminderTime || '') + '" style="margin-top:4px;" />' +
+                  '<div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:5px;">' +
+                    '<button type="button" class="btn-xs" onclick="setTaskRemindOffset(5)">开始前5分</button>' +
+                    '<button type="button" class="btn-xs" onclick="setTaskRemindOffset(15)">15分</button>' +
+                    '<button type="button" class="btn-xs" onclick="setTaskRemindOffset(30)">30分</button>' +
+                    '<button type="button" class="btn-xs" onclick="var el=document.getElementById(\'tk-remind\');if(el)el.value=\'\';">清空</button>' +
+                  '</div>' +
+                '</div>' +
               '</div>' +
               '<div class="sub-surface" style="padding:10px 12px;display:flex;flex-direction:column;gap:8px;">' +
                 '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
@@ -8301,11 +8373,139 @@
         return navigator.serviceWorker.ready;
       }).catch(function () { return null; });
     }
+    function getQuadrantBadgeText(q) {
+      if (q === 'q1') return '🔴 重要·紧急';
+      if (q === 'q2') return '🟡 重要·不紧急';
+      if (q === 'q3') return '🔵 不重要·紧急';
+      if (q === 'q4') return '🟢 不紧急·不重要';
+      return '📌 待分类';
+    }
+    function setTaskRemindOffset(mins) {
+      var stEl = document.getElementById('tk-start');
+      var rmEl = document.getElementById('tk-remind');
+      if (!rmEl) return;
+      var st = stEl ? String(stEl.value || '').trim() : '';
+      if (!/^\d{1,2}:\d{2}$/.test(st)) {
+        return showToast('请先设置「开始时间」，再选提前提醒', 'err');
+      }
+      var p = st.split(':');
+      var total = Number(p[0]) * 60 + Number(p[1]) - Number(mins || 0);
+      if (total < 0) total = 0;
+      var hh = String(Math.floor(total / 60)).padStart(2, '0');
+      var mm = String(total % 60).padStart(2, '0');
+      rmEl.value = hh + ':' + mm;
+      showToast('已设为 ' + hh + ':' + mm + ' 提醒（提前 ' + mins + ' 分钟）', 'ok');
+    }
+    function updateAppBadge() {
+      try {
+        if (!navigator || typeof navigator.setAppBadge !== 'function') return;
+        ensureTodoStore();
+        var today = getTodayDateStr();
+        var remain = getActiveTasksForDate(today, { scope: 'date', ignoreHideCompleted: true }).filter(function (t) {
+          return !isTaskDoneOnDate(t, today);
+        }).length;
+        if (remain > 0) navigator.setAppBadge(remain).catch(function () {});
+        else if (typeof navigator.clearAppBadge === 'function') navigator.clearAppBadge().catch(function () {});
+      } catch (e) {}
+    }
+
+    var _remAlertQueue = [];
+    var _remAlertActive = null;
+    function dismissInAppReminder() {
+      _remAlertActive = null;
+      var root = document.getElementById('reminder-alert-root');
+      if (_remAlertQueue.length > 0) {
+        var next = _remAlertQueue.shift();
+        renderInAppReminderAlert(next);
+      } else if (root) {
+        root.style.display = 'none';
+        root.innerHTML = '';
+      }
+    }
+    function completeFromReminderAlert() {
+      var cur = _remAlertActive;
+      dismissInAppReminder();
+      if (cur && cur.taskId) {
+        var t = findTaskById(cur.taskId);
+        if (t && !isTaskDoneOnDate(t, cur.taskDate || getTodayDateStr())) {
+          toggleTaskDone(cur.taskId, cur.taskDate || getTodayDateStr());
+          showToast('已完成：' + t.title, 'ok');
+        }
+      }
+    }
+    function snoozeFromReminderAlert(mins) {
+      var cur = _remAlertActive;
+      dismissInAppReminder();
+      if (!cur) return;
+      var waitMin = Number(mins) || 5;
+      var targetTs = Date.now() + waitMin * 60000;
+      showToast('将在 ' + waitMin + ' 分钟后再次提醒', 'ok');
+      setTimeout(function () {
+        playFocusBeep();
+        sendBrowserNotify('⏰ 稍后提醒 · ' + (cur.title || ''), cur.body || '', 'snooze-' + targetTs);
+        showInAppReminderAlert({
+          title: '⏰ 稍后提醒 · ' + (cur.title || ''),
+          body: cur.body || '',
+          taskId: cur.taskId || '',
+          taskDate: cur.taskDate || ''
+        });
+      }, waitMin * 60000);
+      // 同步到服务端，即使马上锁屏也会按时收到推送
+      if (pushSupported() && localStorage.getItem('own_push_on') === '1') {
+        registerOwnSw().then(function (reg) {
+          return reg ? reg.pushManager.getSubscription() : null;
+        }).then(function (sub) {
+          if (!sub) return;
+          fetch('/api/push/snooze', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              subscription: sub.toJSON(),
+              ts: targetTs,
+              title: '⏰ 稍后提醒 · ' + (cur.title || ''),
+              body: cur.body || '',
+              tag: 'snooze-' + targetTs,
+              taskId: cur.taskId || '',
+              taskDate: cur.taskDate || ''
+            })
+          }).catch(function () {});
+        }).catch(function () {});
+      }
+    }
+    function renderInAppReminderAlert(opts) {
+      _remAlertActive = opts;
+      var root = document.getElementById('reminder-alert-root');
+      if (!root) return;
+      root.style.display = 'block';
+      root.innerHTML =
+        '<div class="rem-alert-backdrop" onclick="if(event.target===this)dismissInAppReminder()">' +
+          '<div class="rem-alert-card" role="alertdialog" aria-modal="true">' +
+            '<div class="rem-alert-bell">🔔</div>' +
+            '<div style="font-size:13px;font-weight:700;color:var(--accent-text);">' + esc(opts.title || 'own 提醒') + '</div>' +
+            '<div style="font-size:17px;font-weight:800;color:var(--text-primary);line-height:1.4;word-break:break-word;">' + esc(opts.body || '') + '</div>' +
+            '<div style="display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:6px;width:100%;">' +
+              (opts.taskId ? '<button type="button" class="btn-dark" style="flex:1;min-width:110px;" onclick="completeFromReminderAlert()">✓ 直接完成</button>' : '') +
+              '<button type="button" class="btn-light" style="flex:1;min-width:110px;" onclick="snoozeFromReminderAlert(5)">5 分钟后再提醒</button>' +
+              '<button type="button" class="' + (opts.taskId ? 'btn-light' : 'btn-dark') + '" style="flex:1;min-width:90px;" onclick="dismissInAppReminder()">知道了</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+    }
+    function showInAppReminderAlert(opts) {
+      if (!opts) return;
+      if (_remAlertActive) {
+        _remAlertQueue.push(opts);
+        return;
+      }
+      renderInAppReminderAlert(opts);
+    }
+
     function buildPushSchedule() {
       ensureTodoStore();
       var out = [];
       var now = Date.now();
       var base = new Date();
+      var classBefore = Number((store.todoSettings && store.todoSettings.classRemindBefore) || 0);
       for (var i = 0; i < 8; i++) {
         var dObj = new Date(base.getFullYear(), base.getMonth(), base.getDate() + i, 12);
         var ds = formatDateLocal(dObj);
@@ -8316,7 +8516,7 @@
             var p = String(hm).split(':');
             var ts = new Date(dObj.getFullYear(), dObj.getMonth(), dObj.getDate(), Number(p[0]), Number(p[1]), 0, 0).getTime();
             if (ts < now - 30000) return;
-            out.push({ ts: ts, title: '每日提醒 · ' + hm, body: rm.text || '', tag: 'dr-' + rm.id + '-' + ds + '-' + hm });
+            out.push({ ts: ts, title: '🔔 每日提醒 · ' + hm, body: rm.text || '', tag: 'dr-' + rm.id + '-' + ds + '-' + hm });
           });
         });
         getActiveTasksForDate(ds, { scope: 'date', ignoreHideCompleted: true }).forEach(function (t) {
@@ -8324,11 +8524,35 @@
           var p2 = String(t.reminderTime).split(':');
           var ts2 = new Date(dObj.getFullYear(), dObj.getMonth(), dObj.getDate(), Number(p2[0]), Number(p2[1]), 0, 0).getTime();
           if (ts2 < now - 30000) return;
-          out.push({ ts: ts2, title: '任务提醒 · ' + t.reminderTime, body: t.title || '', tag: 'tk-' + t.id + '-' + ds + '-' + t.reminderTime });
+          out.push({
+            ts: ts2,
+            title: getQuadrantBadgeText(t.quadrant) + ' · ' + t.reminderTime,
+            body: t.title || '',
+            tag: 'tk-' + t.id + '-' + ds + '-' + t.reminderTime,
+            taskId: t.id,
+            taskDate: ds
+          });
         });
+        if (classBefore > 0) {
+          getExternalEventsForDate(ds).forEach(function (ev) {
+            if (!ev || ev.calendarName !== '课程表' || !ev.startTime) return;
+            var p3 = String(ev.startTime).split(':');
+            if (p3.length < 2) return;
+            var startMs = new Date(dObj.getFullYear(), dObj.getMonth(), dObj.getDate(), Number(p3[0]), Number(p3[1]), 0, 0).getTime();
+            var ts3 = startMs - classBefore * 60000;
+            if (ts3 < now - 30000) return;
+            var locTxt = ev.notes ? (' · ' + ev.notes) : '';
+            out.push({
+              ts: ts3,
+              title: '📚 ' + classBefore + ' 分钟后上课 · ' + ev.startTime,
+              body: (ev.title || '课程') + locTxt,
+              tag: 'cls-' + ds + '-' + ev.startTime + '-' + (ev.title || '')
+            });
+          });
+        }
       }
       out.sort(function (a, b) { return a.ts - b.ts; });
-      return out.slice(0, 400);
+      return out.slice(0, 450);
     }
     var _pushSyncTimer = null;
     function schedulePushSync(force) {
@@ -8343,14 +8567,15 @@
         return reg.pushManager.getSubscription().then(function (sub) {
           if (!sub) return false;
           var schedule = buildPushSchedule();
-          var sig = JSON.stringify(schedule.map(function (x) { return [x.ts, x.tag, x.body]; }));
+          var tok = getActiveToken() || '';
+          var sig = JSON.stringify([tok ? '1' : '0', schedule.map(function (x) { return [x.ts, x.tag, x.body]; })]);
           var lastSig = localStorage.getItem('own_push_sig') || '';
           var lastAt = Number(localStorage.getItem('own_push_at') || 0);
           if (!force && sig === lastSig && Date.now() - lastAt < 6 * 3600 * 1000) return true;
           return fetch('/api/push/subscribe', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ subscription: sub.toJSON(), schedule: schedule })
+            body: JSON.stringify({ subscription: sub.toJSON(), schedule: schedule, syncToken: tok })
           }).then(function (res) { return res.json(); }).then(function (j) {
             if (j && j.ok) {
               localStorage.setItem('own_push_sig', sig);
@@ -8360,6 +8585,28 @@
           });
         });
       }).catch(function () { return false; });
+    }
+    function syncFocusPush(endTs, title, body) {
+      if (!pushSupported() || localStorage.getItem('own_push_on') !== '1') return;
+      registerOwnSw().then(function (reg) {
+        return reg ? reg.pushManager.getSubscription() : null;
+      }).then(function (sub) {
+        if (!sub) return;
+        fetch('/api/push/focus', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(endTs ? {
+            subscription: sub.toJSON(),
+            ts: endTs,
+            title: title || '🍅 专注计时结束',
+            body: body || '休息一下吧',
+            tag: 'focus-' + endTs
+          } : {
+            subscription: sub.toJSON(),
+            clear: true
+          })
+        }).catch(function () {});
+      }).catch(function () {});
     }
     function enablePushNotify() {
       if (isIosDevice() && !isStandaloneApp()) {
@@ -8485,13 +8732,25 @@
       if (forceStart === true && focusState.running) return;
       if (focusState.running) {
         focusState.running = false;
+        focusState.targetEndMs = 0;
         if (focusState.timerHandle) {
           clearInterval(focusState.timerHandle);
           focusState.timerHandle = null;
         }
+        syncFocusPush(null);
       } else {
         focusState.running = true;
         focusState.startedOnce = true;
+        if (focusState.mode !== 'stopwatch') {
+          focusState.targetEndMs = Date.now() + focusState.remainingSec * 1000;
+          var fTitle = focusState.mode === 'pomodoro'
+            ? (focusState.phase === 'focus' ? '🍅 番茄专注完成！' : '☕ 休息结束！')
+            : '⏱️ 倒计时结束！';
+          var fBody = focusState.taskTitle
+            ? ('「' + focusState.taskTitle + '」时间到了')
+            : (focusState.phase === 'focus' ? '本轮专注已完成，休息一下吧' : '准备开始新一轮专注');
+          syncFocusPush(focusState.targetEndMs, fTitle, fBody);
+        }
         if (focusState.timerHandle) clearInterval(focusState.timerHandle);
         focusState.timerHandle = setInterval(tickFocusTimer, 1000);
       }
@@ -8529,6 +8788,8 @@
       focusState.running = false;
       focusState.startedOnce = false;
       focusState.immersive = false;
+      focusState.targetEndMs = 0;
+      syncFocusPush(null);
       if (focusState.timerHandle) {
         clearInterval(focusState.timerHandle);
         focusState.timerHandle = null;
@@ -8555,9 +8816,15 @@
         renderFocusUiSync();
         return;
       }
-      focusState.remainingSec -= 1;
+      if (focusState.targetEndMs) {
+        focusState.remainingSec = Math.max(0, Math.ceil((focusState.targetEndMs - Date.now()) / 1000));
+      } else {
+        focusState.remainingSec -= 1;
+      }
       if (focusState.remainingSec <= 0) {
         focusState.remainingSec = 0;
+        focusState.targetEndMs = 0;
+        syncFocusPush(null);
         playFocusBeep();
         var cfg = ensureTodoStore();
         if (focusState.mode === 'pomodoro') {
@@ -8568,12 +8835,15 @@
             focusState.phase = isLong ? 'longBreak' : 'shortBreak';
             focusState.totalSec = (isLong ? cfg.longBreakMin : cfg.shortBreakMin) * 60;
             focusState.remainingSec = focusState.totalSec;
-            sendBrowserNotify('番茄专注完成！', (focusState.taskTitle ? ('「' + focusState.taskTitle + '」') : '') + (isLong ? '进入长休息' : '进入短休息'));
+            var pMsg = (focusState.taskTitle ? ('「' + focusState.taskTitle + '」') : '') + (isLong ? '进入长休息' : '进入短休息');
+            sendBrowserNotify('🍅 番茄专注完成！', pMsg);
+            showInAppReminderAlert({ title: '🍅 番茄专注完成！', body: pMsg, taskId: focusState.taskId || '' });
           } else {
             focusState.phase = 'focus';
             focusState.totalSec = cfg.pomodoroMin * 60;
             focusState.remainingSec = focusState.totalSec;
-            sendBrowserNotify('休息结束！', '准备开始新一轮专注');
+            sendBrowserNotify('☕ 休息结束！', '准备开始新一轮专注');
+            showInAppReminderAlert({ title: '☕ 休息结束！', body: '准备开始新一轮专注' });
           }
           if (!cfg.autoStartNext) {
             focusState.running = false;
@@ -8581,6 +8851,9 @@
               clearInterval(focusState.timerHandle);
               focusState.timerHandle = null;
             }
+          } else {
+            focusState.targetEndMs = Date.now() + focusState.remainingSec * 1000;
+            syncFocusPush(focusState.targetEndMs, focusState.phase === 'focus' ? '🍅 番茄专注完成！' : '☕ 休息结束！', focusState.taskTitle || '时间到了');
           }
         } else {
           focusState.running = false;
@@ -8589,7 +8862,9 @@
             clearInterval(focusState.timerHandle);
             focusState.timerHandle = null;
           }
-          sendBrowserNotify('倒计时结束！', focusState.taskTitle || '本次专注已完成');
+          var cdMsg = focusState.taskTitle || '本次专注已完成';
+          sendBrowserNotify('⏱️ 倒计时结束！', cdMsg);
+          showInAppReminderAlert({ title: '⏱️ 倒计时结束！', body: cdMsg, taskId: focusState.taskId || '' });
         }
       }
       renderFocusUiSync();
@@ -8717,14 +8992,16 @@
         if (focusState.running || focusState.startedOnce) {
           fab.style.display = 'flex';
           fab.innerHTML =
+            '<span class="focus-fab-grip" title="按住拖动位置">⋮⋮</span>' +
             '<span style="width:10px;height:10px;border-radius:50%;background:' + col + ';flex-shrink:0;"></span>' +
-            '<div style="cursor:pointer;min-width:0;" onclick="state.tab=\'todo\';state.todoView=\'focus\';renderNav();renderView();">' +
+            '<div style="cursor:pointer;min-width:0;" onclick="if(window._fabJustDragged)return;state.tab=\'todo\';state.todoView=\'focus\';renderNav();renderView();">' +
               '<div style="font-weight:800;font-size:13px;font-variant-numeric:tabular-nums;color:' + col + ';">' + clockStr + '</div>' +
               (focusState.taskTitle ? '<div style="font-size:10px;color:var(--text-muted);max-width:110px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">' + esc(focusState.taskTitle) + '</div>' : '') +
             '</div>' +
-            '<button type="button" class="btn-xs" aria-label="暂停或继续专注" onclick="toggleFocusRunning()">' + (focusState.running ? uiIcon('pause', 12) : uiIcon('play', 12)) + '</button>' +
-            '<button type="button" class="btn-xs" aria-label="沉浸模式" onclick="focusState.immersive=true;renderFocusUiSync();">' + uiIcon('maximize', 12) + '</button>' +
-            '<button type="button" class="btn-xs" style="color:var(--danger);" aria-label="停止专注" onclick="stopFocusTimer()">×</button>';
+            '<button type="button" class="btn-xs" aria-label="暂停或继续专注" onclick="if(window._fabJustDragged)return;toggleFocusRunning()">' + (focusState.running ? uiIcon('pause', 12) : uiIcon('play', 12)) + '</button>' +
+            '<button type="button" class="btn-xs" aria-label="沉浸模式" onclick="if(window._fabJustDragged)return;focusState.immersive=true;renderFocusUiSync();">' + uiIcon('maximize', 12) + '</button>' +
+            '<button type="button" class="btn-xs" style="color:var(--danger);" aria-label="停止专注" onclick="if(window._fabJustDragged)return;stopFocusTimer()">×</button>';
+          applySavedFocusFabPos(fab);
         } else {
           fab.style.display = 'none';
         }
@@ -8773,7 +9050,16 @@
                       ? '<button type="button" class="btn-xs" onclick="sendTestPush()">发送测试通知</button><button type="button" class="btn-xs" onclick="syncPushSchedule(true).then(function(ok){showToast(ok?\'提醒计划已同步\':\'同步失败\', ok?\'ok\':\'err\');})">重新同步提醒</button><button type="button" class="btn-xs" style="color:var(--danger);" onclick="disablePushNotify()">关闭推送</button>'
                       : '<button type="button" class="btn-dark" style="padding:6px 12px;font-size:12px;" onclick="enablePushNotify()">开启推送通知</button>') +
                   '</div>' +
-                  '<div style="font-size:11px;color:var(--text-muted);line-height:1.5;">每日提醒和任务里的「提醒时间」都会推送。修改任务后会自动同步未来 7 天的提醒计划；建议每周至少打开一次 own。</div>' +
+                  '<div style="font-size:11px;color:var(--text-muted);line-height:1.5;">每日提醒、任务提醒、课前提醒和番茄钟结束都会推送；已关联云同步令牌，在电脑上完成任务后手机不会再误推。</div>' +
+                '</div>' +
+                '<div style="padding:10px 12px;border-radius:14px;background:var(--glass-sub);border:1px solid var(--border-subtle);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
+                  '<div style="font-size:12px;"><strong>📚 课前自动提醒</strong><div style="font-size:11px;color:var(--text-muted);">上课前推送课程名与教室</div></div>' +
+                  '<select class="field-select" style="width:auto;min-width:112px;padding:6px 10px;" onchange="setClassRemindBefore(this.value)">' +
+                    [0, 5, 10, 15, 30].map(function (m) {
+                      var curM = Number((store.todoSettings && store.todoSettings.classRemindBefore) || 0);
+                      return '<option value="' + m + '"' + (curM === m ? ' selected' : '') + '>' + (m === 0 ? '关闭' : ('提前 ' + m + ' 分钟')) + '</option>';
+                    }).join('') +
+                  '</select>' +
                 '</div>' +
                 '<div style="font-size:12px;color:var(--text-muted);">可创建多条独立提醒（如工作日 09:00 看看板、18:00 规划明日）</div>' +
                 '<div style="padding:10px;border-radius:14px;background:var(--glass-sub);border:1px solid var(--border-subtle);display:flex;flex-direction:column;gap:8px;">' +
@@ -9824,6 +10110,108 @@
       }
       persistFiredMap();
     }
+    function setClassRemindBefore(val) {
+      ensureTodoStore();
+      var m = Number(val) || 0;
+      store.todoSettings.classRemindBefore = [0, 5, 10, 15, 30].indexOf(m) >= 0 ? m : 0;
+      saveAll();
+      schedulePushSync(true);
+      showToast(m > 0 ? ('已开启课前 ' + m + ' 分钟自动提醒') : '已关闭课前自动提醒', 'ok');
+    }
+
+    function applySavedFocusFabPos(fab) {
+      if (!fab) return;
+      try {
+        var raw = localStorage.getItem('own_focus_fab_pos');
+        if (!raw) return;
+        var pos = JSON.parse(raw);
+        if (!pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.y)) return;
+        var rect = fab.getBoundingClientRect();
+        var w = rect.width || 180;
+        var h = rect.height || 44;
+        var maxX = Math.max(8, window.innerWidth - w - 8);
+        var maxY = Math.max(8, window.innerHeight - h - 8);
+        var x = Math.max(8, Math.min(maxX, pos.x));
+        var y = Math.max(8, Math.min(maxY, pos.y));
+        fab.style.left = x + 'px';
+        fab.style.top = y + 'px';
+        fab.style.right = 'auto';
+        fab.style.bottom = 'auto';
+      } catch (e) {}
+    }
+
+    function initDraggableFocusFab() {
+      var fab = document.getElementById('focus-fab');
+      if (!fab || fab._dragBound) return;
+      fab._dragBound = true;
+      var dragging = false;
+      var moved = false;
+      var startX = 0, startY = 0, origX = 0, origY = 0;
+
+      function onDown(clientX, clientY, target) {
+        if (target && target.closest && target.closest('button')) return;
+        var rect = fab.getBoundingClientRect();
+        dragging = true;
+        moved = false;
+        startX = clientX;
+        startY = clientY;
+        origX = rect.left;
+        origY = rect.top;
+      }
+      function onMove(clientX, clientY, ev) {
+        if (!dragging) return;
+        var dx = clientX - startX;
+        var dy = clientY - startY;
+        if (!moved && Math.hypot(dx, dy) < 6) return;
+        moved = true;
+        if (ev && ev.cancelable) ev.preventDefault();
+        fab.classList.add('dragging');
+        var rect = fab.getBoundingClientRect();
+        var maxX = Math.max(8, window.innerWidth - rect.width - 8);
+        var maxY = Math.max(8, window.innerHeight - rect.height - 8);
+        var nx = Math.max(8, Math.min(maxX, origX + dx));
+        var ny = Math.max(8, Math.min(maxY, origY + dy));
+        fab.style.left = nx + 'px';
+        fab.style.top = ny + 'px';
+        fab.style.right = 'auto';
+        fab.style.bottom = 'auto';
+      }
+      function onUp() {
+        if (!dragging) return;
+        dragging = false;
+        fab.classList.remove('dragging');
+        if (moved) {
+          window._fabJustDragged = true;
+          setTimeout(function () { window._fabJustDragged = false; }, 180);
+          try {
+            var rect = fab.getBoundingClientRect();
+            localStorage.setItem('own_focus_fab_pos', JSON.stringify({ x: Math.round(rect.left), y: Math.round(rect.top) }));
+          } catch (e) {}
+        }
+      }
+
+      if ('PointerEvent' in window) {
+        fab.addEventListener('pointerdown', function (e) {
+          onDown(e.clientX, e.clientY, e.target);
+          if (dragging && fab.setPointerCapture) { try { fab.setPointerCapture(e.pointerId); } catch (err) {} }
+        });
+        fab.addEventListener('pointermove', function (e) { onMove(e.clientX, e.clientY, e); });
+        fab.addEventListener('pointerup', onUp);
+        fab.addEventListener('pointercancel', onUp);
+      } else {
+        fab.addEventListener('touchstart', function (e) {
+          if (!e.touches || !e.touches[0]) return;
+          onDown(e.touches[0].clientX, e.touches[0].clientY, e.target);
+        }, { passive: true });
+        window.addEventListener('touchmove', function (e) {
+          if (!dragging || !e.touches || !e.touches[0]) return;
+          onMove(e.touches[0].clientX, e.touches[0].clientY, e);
+        }, { passive: false });
+        window.addEventListener('touchend', onUp);
+      }
+      window.addEventListener('resize', function () { applySavedFocusFabPos(fab); });
+    }
+
     function checkRemindersForMinute(now, lateMin) {
       var today = formatDateLocal(now);
       var dow = now.getDay();
@@ -9838,7 +10226,9 @@
         if (_firedRemindersMap[fk]) return;
         _firedRemindersMap[fk] = Date.now();
         playFocusBeep();
-        sendBrowserNotify('每日提醒 · ' + hhmm + suffix, rm.text, fk);
+        var tTitle = '🔔 每日提醒 · ' + hhmm + suffix;
+        sendBrowserNotify(tTitle, rm.text, fk);
+        showInAppReminderAlert({ title: tTitle, body: rm.text });
       });
 
       getActiveTasksForDate(today, { scope: 'date', ignoreHideCompleted: true }).forEach(function (t) {
@@ -9848,8 +10238,32 @@
         if (_firedRemindersMap[fk]) return;
         _firedRemindersMap[fk] = Date.now();
         playFocusBeep();
-        sendBrowserNotify('任务提醒 · ' + hhmm + suffix, t.title, fk);
+        var tTitle = getQuadrantBadgeText(t.quadrant) + ' · ' + hhmm + suffix;
+        sendBrowserNotify(tTitle, t.title, fk);
+        showInAppReminderAlert({ title: tTitle, body: t.title, taskId: t.id, taskDate: today });
       });
+
+      var classBefore = Number((store.todoSettings && store.todoSettings.classRemindBefore) || 0);
+      if (classBefore > 0) {
+        var checkMs = now.getTime();
+        getExternalEventsForDate(today).forEach(function (ev) {
+          if (!ev || ev.calendarName !== '课程表' || !ev.startTime) return;
+          var p3 = String(ev.startTime).split(':');
+          if (p3.length < 2) return;
+          var startMin = Number(p3[0]) * 60 + Number(p3[1]);
+          var targetMin = startMin - classBefore;
+          var nowMin = now.getHours() * 60 + now.getMinutes();
+          if (targetMin !== nowMin) return;
+          var fk = 'cls-' + today + '-' + ev.startTime + '-' + (ev.title || '');
+          if (_firedRemindersMap[fk]) return;
+          _firedRemindersMap[fk] = checkMs;
+          playFocusBeep();
+          var cTitle = '📚 ' + classBefore + ' 分钟后上课 · ' + ev.startTime + suffix;
+          var cBody = (ev.title || '课程') + (ev.notes ? (' · ' + ev.notes) : '');
+          sendBrowserNotify(cTitle, cBody, fk);
+          showInAppReminderAlert({ title: cTitle, body: cBody });
+        });
+      }
     }
 
     function renderDashboardTodoWidgetHtml() {
@@ -10022,6 +10436,8 @@
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'visible') {
         try { checkRemindersTick(); } catch (e) {}
+        try { if (focusState.running && focusState.targetEndMs) tickFocusTimer(); } catch (e) {}
+        updateAppBadge();
         schedulePushSync(false);
       }
       if (document.visibilityState === 'visible' && getActiveToken()) {
@@ -10098,12 +10514,15 @@
     updateSyncBadge();
     renderView();
     renderFocusUiSync();
+    initDraggableFocusFab();
+    updateAppBadge();
     setInterval(checkRemindersTick, 30000);
     setTimeout(checkRemindersTick, 1500);
     (function () {
       var _origSaveAll = saveAll;
       saveAll = function () {
         var r = _origSaveAll.apply(this, arguments);
+        updateAppBadge();
         schedulePushSync(false);
         return r;
       };

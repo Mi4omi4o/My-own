@@ -169,12 +169,14 @@ function cleanSchedule(list) {
   const now = Date.now();
   return list
     .filter((x) => x && Number.isFinite(Number(x.ts)) && Number(x.ts) > now - 120000 && Number(x.ts) < now + 15 * 86400000)
-    .slice(0, 400)
+    .slice(0, 450)
     .map((x) => ({
       ts: Math.floor(Number(x.ts)),
       title: String(x.title || "own 提醒").slice(0, 80),
       body: String(x.body || "").slice(0, 200),
-      tag: String(x.tag || "").slice(0, 120)
+      tag: String(x.tag || "").slice(0, 120),
+      taskId: x.taskId ? String(x.taskId).slice(0, 80) : "",
+      taskDate: x.taskDate ? String(x.taskDate).slice(0, 16) : ""
     }));
 }
 
@@ -182,6 +184,12 @@ async function readPushAll(env) {
   const raw = await env.OWN_KV.get(PUSH_ALL_KEY);
   if (!raw) return {};
   try { return JSON.parse(raw) || {}; } catch (e) { return {}; }
+}
+
+async function tokenToSpaceKey(token) {
+  const t = String(token || "").trim();
+  if (!t || t.length < 8 || t.length > 128) return "";
+  return "space_" + (await sha256Hex("own_private_space_v1:" + t));
 }
 
 async function handlePushApi(request, env, url) {
@@ -204,17 +212,55 @@ async function handlePushApi(request, env, url) {
     const all = await readPushAll(env);
     const ids = Object.keys(all);
     if (!all[id] && ids.length >= 30) {
-      // 清理最久未更新的订阅，防止无限增长
       ids.sort((a, b) => (all[a].updatedAt || 0) - (all[b].updatedAt || 0));
       delete all[ids[0]];
     }
+    const prev = all[id] || {};
+    const spaceKey = await tokenToSpaceKey(body.syncToken);
     all[id] = {
       sub: { endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } },
       schedule: cleanSchedule(body.schedule),
+      spaceKey: spaceKey || prev.spaceKey || "",
+      focusReminder: prev.focusReminder || null,
+      lastSentTs: prev.lastSentTs || 0,
       updatedAt: Date.now()
     };
     await env.OWN_KV.put(PUSH_ALL_KEY, JSON.stringify(all));
-    return jsonRes({ ok: true, id, count: all[id].schedule.length });
+    return jsonRes({ ok: true, id, count: all[id].schedule.length, linkedSpace: !!all[id].spaceKey });
+  }
+  if (p === "/api/push/focus") {
+    const all = await readPushAll(env);
+    if (!all[id]) return jsonRes({ ok: false, error: "尚未开启推送订阅" }, 404);
+    if (body.clear || !body.ts) {
+      all[id].focusReminder = null;
+    } else {
+      all[id].focusReminder = {
+        ts: Math.floor(Number(body.ts)),
+        title: String(body.title || "专注计时结束").slice(0, 80),
+        body: String(body.body || "休息一下吧").slice(0, 200),
+        tag: String(body.tag || ("focus-" + Date.now())).slice(0, 120)
+      };
+    }
+    all[id].updatedAt = Date.now();
+    await env.OWN_KV.put(PUSH_ALL_KEY, JSON.stringify(all));
+    return jsonRes({ ok: true });
+  }
+  if (p === "/api/push/snooze") {
+    const all = await readPushAll(env);
+    if (!all[id]) return jsonRes({ ok: false, error: "尚未开启推送订阅" }, 404);
+    const ts = Math.floor(Number(body.ts) || (Date.now() + 5 * 60000));
+    all[id].schedule = Array.isArray(all[id].schedule) ? all[id].schedule : [];
+    all[id].schedule.push({
+      ts,
+      title: String(body.title || "稍后提醒").slice(0, 80),
+      body: String(body.body || "").slice(0, 200),
+      tag: String(body.tag || ("snooze-" + ts)).slice(0, 120),
+      taskId: body.taskId ? String(body.taskId).slice(0, 80) : "",
+      taskDate: body.taskDate ? String(body.taskDate).slice(0, 16) : ""
+    });
+    all[id].updatedAt = Date.now();
+    await env.OWN_KV.put(PUSH_ALL_KEY, JSON.stringify(all));
+    return jsonRes({ ok: true });
   }
   if (p === "/api/push/unsubscribe") {
     const all = await readPushAll(env);
@@ -227,7 +273,7 @@ async function handlePushApi(request, env, url) {
   if (p === "/api/push/test") {
     try {
       const status = await sendWebPush(env, sub, {
-        title: "own 测试通知",
+        title: "🔔 own 测试通知",
         body: "推送已开启，锁屏或关闭页面也能按时收到提醒 ✅",
         tag: "own-test-" + Date.now(),
         url: "/?tab=todo"
@@ -238,6 +284,17 @@ async function handlePushApi(request, env, url) {
     }
   }
   return jsonRes({ ok: false, error: "未知接口" }, 404);
+}
+
+function isTaskStillPendingInSpace(spaceData, taskId, taskDate) {
+  if (!spaceData || !Array.isArray(spaceData.tasks)) return true;
+  const t = spaceData.tasks.find((x) => x && String(x.id) === String(taskId));
+  if (!t || t.deletedAt > 0 || t.archived) return false;
+  if (t.repeat && t.repeat !== "none") {
+    if (taskDate && t.completedDates && t.completedDates[taskDate]) return false;
+    return true;
+  }
+  return !t.completed;
 }
 
 async function runPushCron(event, env) {
@@ -251,17 +308,72 @@ async function runPushCron(event, env) {
   const winEnd = minStart + 60000;
   let dirty = false;
   const sentTags = {};
+  const spaceCache = {};
+  const getSpaceData = async (spaceKey) => {
+    if (!spaceKey) return null;
+    if (Object.prototype.hasOwnProperty.call(spaceCache, spaceKey)) return spaceCache[spaceKey];
+    try {
+      const raw = await env.OWN_KV.get(spaceKey);
+      spaceCache[spaceKey] = raw ? JSON.parse(raw) : null;
+    } catch (e) {
+      spaceCache[spaceKey] = null;
+    }
+    return spaceCache[spaceKey];
+  };
+
   for (const id of ids) {
     const rec = all[id];
-    if (!rec || !rec.sub || !Array.isArray(rec.schedule)) continue;
+    if (!rec || !rec.sub) continue;
+    let gone = false;
+
+    // 1. 专注计时（番茄钟 / 倒计时）锁屏推送
+    if (rec.focusReminder && Number.isFinite(Number(rec.focusReminder.ts))) {
+      const fts = Number(rec.focusReminder.ts);
+      if (fts <= winEnd) {
+        if (fts >= winStart - 60000) {
+          try {
+            const st = await sendWebPush(env, rec.sub, {
+              title: rec.focusReminder.title,
+              body: rec.focusReminder.body,
+              tag: rec.focusReminder.tag || ("focus-" + fts),
+              url: "/?tab=todo&view=focus"
+            });
+            if (st === 404 || st === 410) {
+              delete all[id];
+              dirty = true;
+              gone = true;
+            }
+          } catch (e) {}
+        }
+        if (!gone && all[id]) {
+          all[id].focusReminder = null;
+          dirty = true;
+        }
+      }
+    }
+    if (gone || !Array.isArray(rec.schedule)) continue;
+
+    // 2. 日程 / 每日提醒 / 课前提醒 / 稍后提醒
     const lastSent = Number(rec.lastSentTs) || 0;
     const due = rec.schedule.filter((x) => x.ts >= winStart && x.ts < winEnd && x.ts <= base + 5000 && x.ts > lastSent);
     for (const item of due) {
       const dedupe = id + "|" + item.tag + "|" + item.ts;
       if (sentTags[dedupe]) continue;
       sentTags[dedupe] = true;
+      // 跨设备核对：若任务已在其他设备完成/删除/归档，自动跳过不再推送
+      if (item.taskId && rec.spaceKey) {
+        const sp = await getSpaceData(rec.spaceKey);
+        if (sp && !isTaskStillPendingInSpace(sp, item.taskId, item.taskDate)) {
+          continue;
+        }
+      }
       try {
-        const status = await sendWebPush(env, rec.sub, { title: item.title, body: item.body, tag: item.tag || ("own-" + item.ts), url: "/?tab=todo" });
+        const status = await sendWebPush(env, rec.sub, {
+          title: item.title,
+          body: item.body,
+          tag: item.tag || ("own-" + item.ts),
+          url: "/?tab=todo"
+        });
         if (status === 404 || status === 410) {
           delete all[id];
           dirty = true;
