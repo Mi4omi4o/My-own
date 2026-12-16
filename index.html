@@ -413,14 +413,35 @@
 
     .field-input, .field-select {
       width: 100%;
+      min-width: 0;
+      max-width: 100%;
       padding: 8px 11px;
       border-radius: 12px;
       border: 1px solid var(--border-subtle);
       background: var(--glass-input);
       color: var(--text-primary);
-      font-size: 13px;
+      font-size: 14px;
       outline: none;
       transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+    }
+    input[type="date"].field-input,
+    input[type="time"].field-input {
+      -webkit-appearance: none;
+      appearance: none;
+      min-height: 40px;
+      padding: 7px 10px;
+      display: block;
+      text-align: left;
+      line-height: 1.4;
+    }
+    @media (max-width: 767px) {
+      .field-input, .field-select, .search-box {
+        font-size: 16px;
+      }
+      .search-box {
+        padding-top: 7px;
+        padding-bottom: 7px;
+      }
     }
     .field-input:focus, .field-select:focus {
       border-color: var(--accent);
@@ -667,8 +688,9 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 16px;
+      padding: 14px;
       overflow-y: auto;
+      overflow-x: hidden;
       -webkit-overflow-scrolling: touch;
     }
     .modal-box {
@@ -677,26 +699,64 @@
       backdrop-filter: var(--blur-modal);
       border: 1px solid var(--border-glass);
       box-shadow: var(--specular-top), var(--shadow-elevated);
-      border-radius: 26px;
+      border-radius: 24px;
       width: 100%;
-      max-width: 680px;
-      max-height: 86dvh;
+      max-width: min(640px, 100%);
+      max-height: 88dvh;
       display: flex;
       flex-direction: column;
       overflow: hidden;
     }
     .modal-header {
-      padding: 15px 18px;
+      padding: 14px 16px;
       border-bottom: 1px solid var(--border-subtle);
       display: flex;
       justify-content: space-between;
       align-items: center;
+      flex-shrink: 0;
     }
     .modal-scroll {
-      padding: 18px;
-      padding-bottom: 56px;
+      padding: 16px;
+      padding-bottom: 32px;
       overflow-y: auto;
+      overflow-x: hidden;
       -webkit-overflow-scrolling: touch;
+    }
+    .modal-scroll label,
+    .modal-scroll > div {
+      min-width: 0;
+      max-width: 100%;
+    }
+    .modal-scroll [style*="grid-template-columns"] > * {
+      min-width: 0;
+    }
+    .modal-grid-2 {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 10px;
+      align-items: end;
+    }
+    .modal-grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      align-items: end;
+    }
+    @media (max-width: 560px) {
+      .modal-backdrop {
+        padding: 10px 10px calc(10px + env(safe-area-inset-bottom));
+        align-items: flex-end;
+      }
+      .modal-box {
+        border-radius: 22px;
+        max-height: 90dvh;
+      }
+      .modal-scroll {
+        padding: 14px 14px 24px;
+      }
+      .modal-grid-2.stack-sm {
+        grid-template-columns: minmax(0, 1fr);
+      }
     }
 
     .outfit-board {
@@ -7116,16 +7176,18 @@
                   }).join('') +
                 '</div>' +
               '</div>' +
-              '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">' +
-                '<label style="font-size:12px;">日期（留空 = 未排程）<div style="display:flex;gap:4px;margin-top:4px;"><input id="tk-date" class="field-input" type="date" value="' + esc(initDate) + '" style="flex:1;" /><button type="button" class="btn-xs" onclick="document.getElementById(\'tk-date\').value=\'\'">清空</button></div></label>' +
+              '<div class="modal-grid-2 stack-sm">' +
+                '<label style="font-size:12px;">日期（留空 = 未排程）<div style="display:flex;gap:6px;margin-top:4px;align-items:center;"><input id="tk-date" class="field-input" type="date" value="' + esc(initDate) + '" style="flex:1;min-width:0;" /><button type="button" class="btn-xs" style="white-space:nowrap;flex-shrink:0;padding:8px 12px;" onclick="document.getElementById(\'tk-date\').value=\'\'">清空</button></div></label>' +
                 '<label style="font-size:12px;">提醒时间（选填）<input id="tk-remind" class="field-input" type="time" value="' + esc(ex && ex.reminderTime || '') + '" style="margin-top:4px;" /></label>' +
               '</div>' +
-              '<div style="display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:end;">' +
-                '<label style="font-size:12px;">开始时间（留空 = 全天）<input id="tk-start" class="field-input" type="time" value="' + esc(initStart) + '" style="margin-top:4px;" /></label>' +
-                '<label style="font-size:12px;">结束时间<input id="tk-end" class="field-input" type="time" value="' + esc(initEnd) + '" style="margin-top:4px;" /></label>' +
-                '<label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;padding-bottom:9px;cursor:pointer;"><input id="tk-nextday" type="checkbox" ' + (initNextDay ? 'checked' : '') + ' /><span>次日结束</span></label>' +
+              '<div>' +
+                '<div class="modal-grid-2">' +
+                  '<label style="font-size:12px;">开始时间（留空 = 全天）<input id="tk-start" class="field-input" type="time" value="' + esc(initStart) + '" style="margin-top:4px;" /></label>' +
+                  '<label style="font-size:12px;">结束时间<input id="tk-end" class="field-input" type="time" value="' + esc(initEnd) + '" style="margin-top:4px;" /></label>' +
+                '</div>' +
+                '<label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;margin-top:8px;cursor:pointer;color:var(--text-secondary);"><input id="tk-nextday" type="checkbox" ' + (initNextDay ? 'checked' : '') + ' /><span>跨午夜（次日结束）</span></label>' +
               '</div>' +
-              '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:end;">' +
+              '<div class="modal-grid-2 stack-sm">' +
                 '<label style="font-size:12px;">重复规则<select id="tk-repeat" class="field-select" style="margin-top:4px;">' +
                   '<option value="none"' + (initRep === 'none' ? ' selected' : '') + '>不重复</option>' +
                   '<option value="daily"' + (initRep === 'daily' ? ' selected' : '') + '>每天</option>' +
@@ -7135,7 +7197,7 @@
                   '<option value="yearly"' + (initRep === 'yearly' ? ' selected' : '') + '>每年</option>' +
                   '<option value="custom_weekdays"' + (initRep === 'custom_weekdays' ? ' selected' : '') + '>指定星期...</option>' +
                 '</select></label>' +
-                '<label id="tk-postpone-wrap" style="display:' + (initRep === 'none' ? 'inline-flex' : 'none') + ';align-items:center;gap:6px;font-size:12px;padding-bottom:9px;cursor:pointer;"><input id="tk-postpone" type="checkbox" ' + (initAutoPostpone ? 'checked' : '') + ' /><span>未完成自动顺延至今天</span></label>' +
+                '<label id="tk-postpone-wrap" style="display:' + (initRep === 'none' ? 'inline-flex' : 'none') + ';align-items:center;gap:6px;font-size:12px;padding:6px 0;cursor:pointer;"><input id="tk-postpone" type="checkbox" ' + (initAutoPostpone ? 'checked' : '') + ' /><span>未完成自动顺延至今天</span></label>' +
               '</div>' +
               '<div id="tk-custom-days" style="display:' + (initRep === 'custom_weekdays' ? 'flex' : 'none') + ';flex-wrap:wrap;gap:6px;">' +
                 [1, 2, 3, 4, 5, 6, 0].map(function (dow) {
@@ -7193,7 +7255,9 @@
 
       var titleEl = document.getElementById('tk-title');
       if (titleEl) {
-        setTimeout(function () { titleEl.focus(); }, 30);
+        if (window.innerWidth >= 768) {
+          setTimeout(function () { titleEl.focus(); }, 30);
+        }
         titleEl.onkeydown = function (e) {
           if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
@@ -8954,22 +9018,22 @@
             '</div>' +
             '<div class="modal-scroll" style="display:flex;flex-direction:column;gap:10px;">' +
               '<label style="font-size:12px;">课程名称 *<input id="ttc-name" class="field-input" value="' + esc(ex && ex.name || '') + '" placeholder="如：计算机组成原理" style="margin-top:4px;" /></label>' +
-              '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">' +
+              '<div class="modal-grid-3">' +
                 '<label style="font-size:12px;">星期<select id="ttc-day" class="field-select" style="margin-top:4px;">' +
                   [1, 2, 3, 4, 5, 6, 7].map(function (d) { return '<option value="' + d + '"' + (initDay === d ? ' selected' : '') + '>周' + getWeekdayChar(d % 7) + '</option>'; }).join('') +
                 '</select></label>' +
                 '<label style="font-size:12px;">开始节次<input id="ttc-sp" type="number" min="1" max="12" class="field-input" value="' + initSp + '" style="margin-top:4px;" /></label>' +
                 '<label style="font-size:12px;">结束节次<input id="ttc-ep" type="number" min="1" max="12" class="field-input" value="' + initEp + '" style="margin-top:4px;" /></label>' +
               '</div>' +
-              '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">' +
-                '<label style="font-size:12px;">自定义开始时间（选填）<input id="ttc-st" type="time" class="field-input" value="' + esc(ex && ex.startTime || '') + '" style="margin-top:4px;" /></label>' +
-                '<label style="font-size:12px;">自定义结束时间（选填）<input id="ttc-et" type="time" class="field-input" value="' + esc(ex && ex.endTime || '') + '" style="margin-top:4px;" /></label>' +
+              '<div class="modal-grid-2">' +
+                '<label style="font-size:12px;">自定义开始时间<input id="ttc-st" type="time" class="field-input" value="' + esc(ex && ex.startTime || '') + '" style="margin-top:4px;" /></label>' +
+                '<label style="font-size:12px;">自定义结束时间<input id="ttc-et" type="time" class="field-input" value="' + esc(ex && ex.endTime || '') + '" style="margin-top:4px;" /></label>' +
               '</div>' +
-              '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">' +
+              '<div class="modal-grid-2">' +
                 '<label style="font-size:12px;">教室 / 地点<input id="ttc-loc" class="field-input" value="' + esc(ex && ex.location || '') + '" placeholder="如：花实训222" style="margin-top:4px;" /></label>' +
                 '<label style="font-size:12px;">任课教师<input id="ttc-tea" class="field-input" value="' + esc(ex && ex.teacher || '') + '" placeholder="选填" style="margin-top:4px;" /></label>' +
               '</div>' +
-              '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">' +
+              '<div class="modal-grid-3">' +
                 '<label style="font-size:12px;">起始周<input id="ttc-ws" type="number" min="1" max="30" class="field-input" value="' + (ex ? ex.weekStart : 1) + '" style="margin-top:4px;" /></label>' +
                 '<label style="font-size:12px;">结束周<input id="ttc-we" type="number" min="1" max="30" class="field-input" value="' + (ex ? ex.weekEnd : 16) + '" style="margin-top:4px;" /></label>' +
                 '<label style="font-size:12px;">单双周<select id="ttc-wt" class="field-select" style="margin-top:4px;">' +
