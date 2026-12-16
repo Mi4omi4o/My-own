@@ -2822,6 +2822,7 @@
           externalEvents: store.externalEvents || [],
           dailyReminders: store.dailyReminders || [],
           focusLogs: store.focusLogs || [],
+          activeFocus: store.activeFocus || null,
           timetable: store.timetable || null,
           todoSettings: store.todoSettings || normalizeTodoSettings(null),
           categories: state.categories,
@@ -8806,6 +8807,8 @@
           focusState.timerHandle = null;
         }
         syncFocusPush(null);
+        store.activeFocus = null;
+        saveAll();
       } else {
         focusState.running = true;
         focusState.startedOnce = true;
@@ -8818,6 +8821,14 @@
             ? ('「' + focusState.taskTitle + '」时间到了')
             : (focusState.phase === 'focus' ? '本轮专注已完成，休息一下吧' : '准备开始新一轮专注');
           syncFocusPush(focusState.targetEndMs, fTitle, fBody);
+          store.activeFocus = {
+            endMs: focusState.targetEndMs,
+            totalSec: focusState.totalSec,
+            mode: focusState.mode,
+            phase: focusState.phase,
+            taskTitle: focusState.taskTitle || ''
+          };
+          saveAll();
         }
         if (focusState.timerHandle) clearInterval(focusState.timerHandle);
         focusState.timerHandle = setInterval(tickFocusTimer, 1000);
@@ -8858,6 +8869,10 @@
       focusState.immersive = false;
       focusState.targetEndMs = 0;
       syncFocusPush(null);
+      if (store.activeFocus) {
+        store.activeFocus = null;
+        saveAll();
+      }
       if (focusState.timerHandle) {
         clearInterval(focusState.timerHandle);
         focusState.timerHandle = null;
@@ -8994,6 +9009,7 @@
           '<button type="button" class="btn-dark" style="padding:10px 22px;font-size:14px;" onclick="toggleFocusRunning()">' + (focusState.running ? (uiIcon('pause', 15) + ' 暂停') : (uiIcon('play', 15) + ' 开始专注')) + '</button>' +
           '<button type="button" class="btn-light" onclick="stopFocusTimer()">重置</button>' +
           '<button type="button" class="btn-light" onclick="focusState.immersive=true;renderFocusUiSync();">' + uiIcon('maximize', 14) + ' 沉浸模式</button>' +
+          '<button type="button" class="btn-light" onclick="toggleFocusPiP()">📺 桌面悬浮（画中画）</button>' +
         '</div>' +
         '<div style="font-size:12px;color:var(--text-muted);text-align:center;">番茄 ' + cfg.pomodoroMin + '分 · 短休 ' + cfg.shortBreakMin + '分 · 长休 ' + cfg.longBreakMin + '分（每' + cfg.longBreakInterval + '轮）· 本次已完成 ' + focusState.completedPomos + ' 轮</div>' +
       '</div>' + renderFocusReviewHtml();
@@ -9045,7 +9061,115 @@
       '</div>';
     }
 
+    var _pipCanvas = null;
+    var _pipVideo = null;
+    function drawFocusPipCanvas() {
+      if (!_pipCanvas) return;
+      var ctx = _pipCanvas.getContext('2d');
+      if (!ctx) return;
+      var w = _pipCanvas.width, h = _pipCanvas.height;
+      var prog = getFocusProgress();
+      var col = getFocusDialColor(prog);
+      var clockStr = focusState.mode === 'stopwatch' ? formatClockMMSS(focusState.elapsedSec) : formatClockMMSS(focusState.remainingSec);
+      var phaseLabel = focusState.mode === 'pomodoro'
+        ? (focusState.phase === 'focus' ? ('专注第 ' + (focusState.completedPomos + 1) + ' 轮') : (focusState.phase === 'longBreak' ? '长休息中' : '短休息中'))
+        : (focusState.mode === 'stopwatch' ? '正计时' : '倒计时');
+
+      ctx.fillStyle = '#141311';
+      ctx.fillRect(0, 0, w, h);
+
+      // 左侧进度环
+      var cx = 128, cy = h / 2, r = 82;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(239,233,221,0.12)';
+      ctx.lineWidth = 10;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.01, prog));
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 10;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+
+      ctx.fillStyle = '#EFE9DD';
+      ctx.font = 'bold 34px -apple-system, BlinkMacSystemFont, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(focusState.running ? '🍅' : '⏸', cx, cy);
+
+      // 右侧大号倒计时与任务名
+      ctx.textAlign = 'left';
+      ctx.fillStyle = col;
+      ctx.font = '800 66px -apple-system, BlinkMacSystemFont, sans-serif';
+      ctx.fillText(clockStr, 236, cy - 18);
+
+      ctx.fillStyle = 'rgba(239,233,221,0.78)';
+      ctx.font = '600 22px -apple-system, BlinkMacSystemFont, sans-serif';
+      var subText = focusState.taskTitle ? focusState.taskTitle.slice(0, 12) : phaseLabel;
+      ctx.fillText(subText, 238, cy + 40);
+
+      ctx.fillStyle = 'rgba(239,233,221,0.42)';
+      ctx.font = '500 17px -apple-system, BlinkMacSystemFont, sans-serif';
+      ctx.fillText('own · ' + phaseLabel, 238, cy + 74);
+    }
+
+    function toggleFocusPiP() {
+      try {
+        if (!focusState.running && !focusState.startedOnce) {
+          toggleFocusRunning(true);
+        }
+        if (!_pipCanvas) {
+          _pipCanvas = document.createElement('canvas');
+          _pipCanvas.width = 520;
+          _pipCanvas.height = 260;
+        }
+        drawFocusPipCanvas();
+        if (!_pipVideo) {
+          _pipVideo = document.createElement('video');
+          _pipVideo.muted = true;
+          _pipVideo.playsInline = true;
+          _pipVideo.setAttribute('playsinline', '');
+          _pipVideo.setAttribute('webkit-playsinline', '');
+          _pipVideo.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0.01;pointer-events:none;bottom:0;right:0;';
+          document.body.appendChild(_pipVideo);
+        }
+        if (!_pipVideo.srcObject && typeof _pipCanvas.captureStream === 'function') {
+          _pipVideo.srcObject = _pipCanvas.captureStream(2);
+        }
+        if (!_pipVideo.srcObject) {
+          return showToast('当前浏览器不支持画中画悬浮窗', 'err');
+        }
+        var openPip = function () {
+          if (document.pictureInPictureElement === _pipVideo) {
+            document.exitPictureInPicture().catch(function () {});
+            return;
+          }
+          if (typeof _pipVideo.webkitSetPresentationMode === 'function') {
+            var nextMode = _pipVideo.webkitPresentationMode === 'picture-in-picture' ? 'inline' : 'picture-in-picture';
+            _pipVideo.webkitSetPresentationMode(nextMode);
+            showToast(nextMode === 'picture-in-picture' ? '已开启桌面悬浮窗，现在可切回桌面或其他 App' : '已退出悬浮窗', 'ok');
+          } else if (typeof _pipVideo.requestPictureInPicture === 'function') {
+            _pipVideo.requestPictureInPicture().then(function () {
+              showToast('已开启桌面悬浮窗，现在可切回桌面或其他 App', 'ok');
+            }).catch(function () {
+              showToast('开启画中画失败，请再点一次或在 Safari 中打开', 'err');
+            });
+          } else {
+            showToast('当前环境不支持画中画，请用 Safari 打开后点击', 'err');
+          }
+        };
+        var p = _pipVideo.play();
+        if (p && p.then) p.then(openPip).catch(openPip);
+        else openPip();
+      } catch (e) {
+        showToast('开启悬浮窗失败：' + (e && e.message || '请重试'), 'err');
+      }
+    }
+
     function renderFocusUiSync() {
+      if (_pipCanvas) drawFocusPipCanvas();
       var prog = getFocusProgress();
       var col = getFocusDialColor(prog);
       var clockStr = focusState.mode === 'stopwatch' ? formatClockMMSS(focusState.elapsedSec) : formatClockMMSS(focusState.remainingSec);

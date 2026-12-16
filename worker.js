@@ -461,6 +461,7 @@ export default {
             externalEvents: Array.isArray(d.externalEvents) ? d.externalEvents : [],
             dailyReminders: Array.isArray(d.dailyReminders) ? d.dailyReminders : [],
             focusLogs: Array.isArray(d.focusLogs) ? d.focusLogs.slice(0, 500) : [],
+            activeFocus: d.activeFocus && typeof d.activeFocus === "object" ? d.activeFocus : null,
             timetable: d.timetable && typeof d.timetable === "object" ? d.timetable : null,
             todoSettings: d.todoSettings && typeof d.todoSettings === "object" ? d.todoSettings : null,
             categories: d.categories && typeof d.categories === "object" ? d.categories : null,
@@ -673,6 +674,33 @@ export default {
       const todayFocusMin = focusLogs
         .filter((f) => f && f.date === today)
         .reduce((a, f) => a + (Number(f.minutes) || 0), 0);
+      const monDiff = targetDow === 0 ? -6 : 1 - targetDow;
+      const monMs = targetDateObj.getTime() + monDiff * 86400000;
+      const wkDateSet = {};
+      for (let wi = 0; wi < 7; wi++) {
+        const wdObj = new Date(monMs + wi * 86400000);
+        wkDateSet[`${wdObj.getUTCFullYear()}-${pad(wdObj.getUTCMonth() + 1)}-${pad(wdObj.getUTCDate())}`] = true;
+      }
+      const weekFocusMin = focusLogs
+        .filter((f) => f && wkDateSet[f.date])
+        .reduce((a, f) => a + (Number(f.minutes) || 0), 0);
+      const recentFocusLogs = focusLogs.slice(0, 5).map((f) => ({
+        date: String(f.date || ""),
+        minutes: Number(f.minutes) || 0,
+        mode: String(f.mode || "pomodoro"),
+        taskTitle: String(f.taskTitle || "").slice(0, 28)
+      }));
+      const rawAf = d.activeFocus && typeof d.activeFocus === "object" ? d.activeFocus : null;
+      const activeFocus = rawAf && Number(rawAf.endMs) > Date.now()
+        ? {
+            endMs: Number(rawAf.endMs),
+            totalSec: Number(rawAf.totalSec) || 1500,
+            mode: String(rawAf.mode || "pomodoro"),
+            phase: String(rawAf.phase || "focus"),
+            taskTitle: String(rawAf.taskTitle || "").slice(0, 32)
+          }
+        : null;
+      const pomodoroMin = (d.todoSettings && Number(d.todoSettings.pomodoroMin)) || 25;
 
       return jsonRes({
         ok: true,
@@ -687,6 +715,11 @@ export default {
         todayClasses,
         tomorrowClasses,
         todayFocusMin: Math.round(todayFocusMin),
+        weekFocusMin: Math.round(weekFocusMin),
+        focusCount: focusLogs.length,
+        pomodoroMin,
+        recentFocusLogs,
+        activeFocus,
         topTasks: openList.slice(0, 6),
         quadrants,
         lowItems,
