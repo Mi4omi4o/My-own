@@ -462,6 +462,7 @@ export default {
             dailyReminders: Array.isArray(d.dailyReminders) ? d.dailyReminders : [],
             focusLogs: Array.isArray(d.focusLogs) ? d.focusLogs.slice(0, 500) : [],
             activeFocus: d.activeFocus && typeof d.activeFocus === "object" ? d.activeFocus : null,
+            water: d.water && typeof d.water === "object" ? d.water : null,
             timetable: d.timetable && typeof d.timetable === "object" ? d.timetable : null,
             todoSettings: d.todoSettings && typeof d.todoSettings === "object" ? d.todoSettings : null,
             categories: d.categories && typeof d.categories === "object" ? d.categories : null,
@@ -701,12 +702,17 @@ export default {
           }
         : null;
       const pomodoroMin = (d.todoSettings && Number(d.todoSettings.pomodoroMin)) || 25;
+      const wRaw = d.water && typeof d.water === "object" ? d.water : {};
+      const wGoal = Math.max(500, Math.min(8000, Number(wRaw.goalMl) || 2000));
+      const wTodayLogs = wRaw.logs && Array.isArray(wRaw.logs[today]) ? wRaw.logs[today] : [];
+      const wTodayMl = wTodayLogs.reduce((a, x) => a + Math.max(0, Number(x && x.ml) || 0), 0);
 
       return jsonRes({
         ok: true,
         today,
         remainCount,
         doneCount,
+        water: { todayMl: Math.round(wTodayMl), goalMl: wGoal, pct: Math.min(999, Math.round((wTodayMl / wGoal) * 100)) },
         nextUp: openList[0] || null,
         nextClass: nextClass
           ? { title: String(nextClass.title || "").slice(0, 36), startTime: nextClass.startTime || "", endTime: nextClass.endTime || "", location: nextClass.location || "" }

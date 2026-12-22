@@ -2488,6 +2488,45 @@
       return s;
     }
 
+    function normalizeWaterStore(raw) {
+      var w = (raw && typeof raw === 'object') ? raw : {};
+      var logsOut = {};
+      if (w.logs && typeof w.logs === 'object') {
+        Object.keys(w.logs).forEach(function (dk) {
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(dk) || !Array.isArray(w.logs[dk])) return;
+          logsOut[dk] = w.logs[dk].map(function (it, idx) {
+            if (!it || typeof it !== 'object') return null;
+            var ml = Math.max(10, Math.min(3000, Math.round(Number(it.ml) || 0)));
+            if (!ml) return null;
+            return {
+              id: String(it.id || ('wt_' + dk + '_' + idx)),
+              ml: ml,
+              time: String(it.time || '09:00').slice(0, 5),
+              ts: Number(it.ts) || Date.now()
+            };
+          }).filter(Boolean);
+        });
+      }
+      var intv = Number(w.remindIntervalMin) || 120;
+      if ([30, 45, 60, 90, 120, 180].indexOf(intv) < 0) intv = 120;
+      var st = /^\d{1,2}:\d{2}$/.test(String(w.remindStart || '')) ? String(w.remindStart).replace(/^(\d):/, '0$1:') : '09:00';
+      var en = /^\d{1,2}:\d{2}$/.test(String(w.remindEnd || '')) ? String(w.remindEnd).replace(/^(\d):/, '0$1:') : '21:00';
+      return {
+        goalMl: Math.max(500, Math.min(8000, Math.round(Number(w.goalMl) || 2000))),
+        cupMl: Math.max(50, Math.min(2000, Math.round(Number(w.cupMl) || 250))),
+        remindEnabled: w.remindEnabled !== false,
+        remindStart: st,
+        remindEnd: en,
+        remindIntervalMin: intv,
+        logs: logsOut
+      };
+    }
+
+    function ensureWaterStore() {
+      store.water = normalizeWaterStore(store.water);
+      return store.water;
+    }
+
     function normalizeTask(t, idx) {
       if (!t || typeof t !== 'object') return null;
       var q = String(t.quadrant || 'inbox');
@@ -2556,7 +2595,7 @@
       if (!raw) {
         return {
           items: [], clothes: [], outfits: [], packingLists: [],
-          tasks: [], externalEvents: [], dailyReminders: [], focusLogs: [], timetable: null, todoSettings: normalizeTodoSettings(null),
+          tasks: [], externalEvents: [], dailyReminders: [], focusLogs: [], water: normalizeWaterStore(null), timetable: null, todoSettings: normalizeTodoSettings(null),
           categories: null, locations: null, scenarios: null, updatedAt: 0
         };
       }
@@ -2607,6 +2646,7 @@
         externalEvents: extList,
         dailyReminders: remList,
         focusLogs: Array.isArray(obj.focusLogs) ? obj.focusLogs.slice(0, 500) : [],
+        water: normalizeWaterStore(obj.water),
         timetable: obj.timetable && typeof obj.timetable === 'object' ? obj.timetable : null,
         todoSettings: normalizeTodoSettings(obj.todoSettings),
         categories: obj.categories && typeof obj.categories === 'object' ? obj.categories : null,
@@ -2860,6 +2900,7 @@
           dailyReminders: store.dailyReminders || [],
           focusLogs: store.focusLogs || [],
           activeFocus: store.activeFocus || null,
+          water: ensureWaterStore(),
           timetable: store.timetable || null,
           todoSettings: store.todoSettings || normalizeTodoSettings(null),
           categories: state.categories,
@@ -3812,6 +3853,7 @@
 
         mainEl.innerHTML =
           renderDashboardTodoWidgetHtml() +
+          renderDashboardWaterCardHtml() +
           '<div class="card" style="display:flex;flex-direction:column;gap:12px;">' +
             '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
               '<span style="font-weight:700;display:inline-flex;align-items:center;gap:7px;">' +
@@ -7022,6 +7064,7 @@
         externalEvents: store.externalEvents || [],
         dailyReminders: store.dailyReminders || [],
         focusLogs: store.focusLogs || [],
+        water: ensureWaterStore(),
         timetable: store.timetable || null,
         todoSettings: store.todoSettings || normalizeTodoSettings(null),
         categories: state.categories,
@@ -7096,6 +7139,7 @@
           if (Array.isArray(parsed.externalEvents)) store.externalEvents = parsed.externalEvents.map(normalizeExternalEvent).filter(Boolean);
           if (Array.isArray(parsed.dailyReminders)) store.dailyReminders = parsed.dailyReminders.map(normalizeDailyReminder).filter(Boolean);
           if (Array.isArray(parsed.focusLogs)) store.focusLogs = parsed.focusLogs.slice(0, 500);
+          if (parsed.water && typeof parsed.water === 'object') store.water = normalizeWaterStore(parsed.water);
           if (parsed.timetable && typeof parsed.timetable === 'object') store.timetable = parsed.timetable;
           if (parsed.todoSettings && typeof parsed.todoSettings === 'object') store.todoSettings = normalizeTodoSettings(parsed.todoSettings);
           if (parsed.categories && typeof parsed.categories === 'object') {
@@ -7928,6 +7972,7 @@
             '</div>' +
             '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">' +
               '<button type="button" class="btn-xs" onclick="openDailyRemindersModal()">' + uiIcon('bell', 13) + ' 提醒' + (remOnCount > 0 ? ('(' + remOnCount + ')') : '') + '</button>' +
+              '<button type="button" class="btn-xs" onclick="openWaterModal()">💧 喝水 ' + getWaterTotalMl() + '/' + ensureWaterStore().goalMl + '</button>' +
               '<button type="button" class="btn-xs" style="color:var(--accent-text);" onclick="openTimetableImportModal()">' + uiIcon('sparkles', 13) + ' 导入课表</button>' +
               '<button type="button" class="btn-xs" onclick="openExternalEventsModal()">' + uiIcon('calendar', 13) + ' 外部日程</button>' +
               '<button type="button" class="btn-xs" onclick="openTrashModal()">' + uiIcon('trash', 13) + ' 回收站' + (trashCount > 0 ? ('(' + trashCount + ')') : '') + '</button>' +
@@ -8852,6 +8897,20 @@
               title: '📚 ' + classBefore + ' 分钟后上课 · ' + ev.startTime,
               body: (ev.title || '课程') + locTxt,
               tag: 'cls-' + ds + '-' + ev.startTime + '-' + (ev.title || '')
+            });
+          });
+        }
+        var wCfg = ensureWaterStore();
+        if (wCfg.remindEnabled) {
+          getWaterRemindTimes(wCfg).forEach(function (hm) {
+            var pw = String(hm).split(':');
+            var tsw = new Date(dObj.getFullYear(), dObj.getMonth(), dObj.getDate(), Number(pw[0]), Number(pw[1]), 0, 0).getTime();
+            if (tsw < now - 30000) return;
+            out.push({
+              ts: tsw,
+              title: '💧 喝水提醒 · ' + hm,
+              body: '每日目标 ' + wCfg.goalMl + ' ml，喝一杯补充水分吧！',
+              tag: 'wt-' + ds + '-' + hm
             });
           });
         }
@@ -10719,6 +10778,259 @@
           showInAppReminderAlert({ title: cTitle, body: cBody });
         });
       }
+
+      var wCfg = ensureWaterStore();
+      if (wCfg.remindEnabled) {
+        var wTimes = getWaterRemindTimes(wCfg);
+        if (wTimes.indexOf(hhmm) >= 0) {
+          var curMl = getWaterTotalMl(today);
+          if (curMl < wCfg.goalMl) {
+            var fkW = 'wt-' + today + '-' + hhmm;
+            if (!_firedRemindersMap[fkW]) {
+              _firedRemindersMap[fkW] = Date.now();
+              playFocusBeep();
+              var wTitle = '💧 喝水提醒 · ' + hhmm + suffix;
+              var wBody = '今日已喝 ' + curMl + ' / ' + wCfg.goalMl + ' ml，喝一杯补充水分吧！';
+              sendBrowserNotify(wTitle, wBody, fkW);
+              showInAppReminderAlert({ title: wTitle, body: wBody });
+            }
+          }
+        }
+      }
+    }
+
+    // ============ 喝水提醒 & 每日喝水打卡 ============
+    function getWaterTodayLogs(dateStr) {
+      var w = ensureWaterStore();
+      var dk = dateStr || getTodayDateStr();
+      return Array.isArray(w.logs[dk]) ? w.logs[dk] : [];
+    }
+    function getWaterTotalMl(dateStr) {
+      return getWaterTodayLogs(dateStr).reduce(function (a, x) { return a + (Number(x && x.ml) || 0); }, 0);
+    }
+    function getWaterRemindTimes(w) {
+      w = w || ensureWaterStore();
+      var sp = String(w.remindStart || '09:00').split(':');
+      var ep = String(w.remindEnd || '21:00').split(':');
+      var sMin = Math.max(0, Math.min(1439, (Number(sp[0]) || 9) * 60 + (Number(sp[1]) || 0)));
+      var eMin = Math.max(sMin, Math.min(1439, (Number(ep[0]) || 21) * 60 + (Number(ep[1]) || 0)));
+      var step = Math.max(15, Number(w.remindIntervalMin) || 120);
+      var list = [];
+      for (var m = sMin; m <= eMin && list.length < 24; m += step) {
+        list.push(String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'));
+      }
+      return list;
+    }
+    function addWaterIntake(ml) {
+      var val = Math.round(Number(ml) || 0);
+      if (val < 10 || val > 3000) return showToast('请输入 10~3000 ml 之间的喝水量', 'err');
+      var w = ensureWaterStore();
+      var today = getTodayDateStr();
+      var prevTotal = getWaterTotalMl(today);
+      var now = new Date();
+      var hhmm = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+      if (!Array.isArray(w.logs[today])) w.logs[today] = [];
+      w.logs[today].push({
+        id: 'wt_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+        ml: val,
+        time: hhmm,
+        ts: Date.now()
+      });
+      var newTotal = prevTotal + val;
+      saveAll();
+      renderView();
+      if (typeof window._redrawWaterModal === 'function') window._redrawWaterModal();
+      if (prevTotal < w.goalMl && newTotal >= w.goalMl) {
+        showToast('🎉 今日喝水已达标！（' + newTotal + ' / ' + w.goalMl + ' ml）', 'ok');
+      } else {
+        showToast('💧 已打卡 +' + val + ' ml（今日 ' + newTotal + ' / ' + w.goalMl + ' ml）', 'ok');
+      }
+    }
+    function undoLastWaterIntake() {
+      var w = ensureWaterStore();
+      var today = getTodayDateStr();
+      var list = w.logs[today];
+      if (!Array.isArray(list) || list.length === 0) return showToast('今日暂无喝水记录', 'err');
+      var removed = list.pop();
+      saveAll();
+      renderView();
+      if (typeof window._redrawWaterModal === 'function') window._redrawWaterModal();
+      showToast('已撤回上一杯（-' + removed.ml + ' ml）');
+    }
+    function deleteWaterLog(dateStr, logId) {
+      var w = ensureWaterStore();
+      var dk = dateStr || getTodayDateStr();
+      if (!Array.isArray(w.logs[dk])) return;
+      w.logs[dk] = w.logs[dk].filter(function (x) { return x && x.id !== logId; });
+      saveAll();
+      renderView();
+      if (typeof window._redrawWaterModal === 'function') window._redrawWaterModal();
+      showToast('已删除该条喝水记录');
+    }
+    function renderDashboardWaterCardHtml() {
+      var w = ensureWaterStore();
+      var today = getTodayDateStr();
+      var logs = getWaterTodayLogs(today);
+      var total = getWaterTotalMl(today);
+      var pct = Math.min(100, Math.round((total / w.goalMl) * 100));
+      var reached = total >= w.goalMl;
+      var barCol = reached ? '#22C55E' : '#38BDF8';
+      return '<div class="card" style="display:flex;flex-direction:column;gap:9px;padding:12px 14px;">' +
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
+          '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+            '<strong style="font-size:14px;">💧 今日喝水打卡</strong>' +
+            '<span style="font-size:13px;font-weight:700;color:' + (reached ? 'var(--ok)' : 'var(--text-primary)') + ';">' + total + ' / ' + w.goalMl + ' ml</span>' +
+            (reached ? '<span class="tag-pill tag-ok">🎉 已达标</span>' : '<span class="tag-pill tag-muted">' + pct + '% · ' + logs.length + ' 杯</span>') +
+          '</div>' +
+          '<button type="button" class="btn-xs" onclick="openWaterModal()">统计与提醒 ›</button>' +
+        '</div>' +
+        '<div style="width:100%;height:8px;border-radius:999px;background:var(--glass-sub);border:1px solid var(--border-subtle);overflow:hidden;">' +
+          '<div style="width:' + pct + '%;height:100%;border-radius:999px;background:' + barCol + ';transition:width 0.3s ease;"></div>' +
+        '</div>' +
+        '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' +
+          [150, 250, 500].map(function (ml) {
+            return '<button type="button" class="btn-xs" style="background:rgba(56,189,248,0.12);border-color:rgba(56,189,248,0.35);" onclick="addWaterIntake(' + ml + ')">+' + ml + 'ml</button>';
+          }).join('') +
+          '<button type="button" class="btn-xs" onclick="openWaterModal()">自定义</button>' +
+          (logs.length > 0 ? '<button type="button" class="btn-xs" style="margin-left:auto;color:var(--text-muted);" onclick="undoLastWaterIntake()">撤回</button>' : '') +
+        '</div>' +
+      '</div>';
+    }
+    function openWaterModal() {
+      ensureWaterStore();
+      function draw() {
+        var w = ensureWaterStore();
+        var today = getTodayDateStr();
+        var logs = getWaterTodayLogs(today).slice().reverse();
+        var total = getWaterTotalMl(today);
+        var pct = Math.min(100, Math.round((total / w.goalMl) * 100));
+        var reached = total >= w.goalMl;
+        var barCol = reached ? '#22C55E' : '#38BDF8';
+        var remTimes = getWaterRemindTimes(w);
+
+        var days7 = [];
+        var baseD = parseDateLocal(today);
+        for (var i = 6; i >= 0; i--) {
+          var dObj = new Date(baseD.getFullYear(), baseD.getMonth(), baseD.getDate() - i, 12);
+          var ds = formatDateLocal(dObj);
+          var ml = getWaterTotalMl(ds);
+          days7.push({ ds: ds, label: i === 0 ? '今' : ((dObj.getMonth() + 1) + '/' + dObj.getDate()), ml: ml });
+        }
+        var maxMl = Math.max(w.goalMl, Math.max.apply(null, days7.map(function (x) { return x.ml; })) || 1);
+
+        var r = document.getElementById('modal-root');
+        r.style.display = 'block';
+        r.innerHTML =
+          '<div class="modal-backdrop" onclick="if(event.target===this)closeModal()">' +
+            '<div class="modal-box" role="dialog" aria-modal="true">' +
+              '<div class="modal-header">' +
+                '<strong>💧 喝水打卡与定时提醒</strong>' +
+                '<button type="button" aria-label="关闭" onclick="closeModal()" style="border:none;background:none;font-size:18px;cursor:pointer;color:var(--text-secondary);">×</button>' +
+              '</div>' +
+              '<div class="modal-scroll" style="display:flex;flex-direction:column;gap:12px;">' +
+                '<div class="sub-surface" style="display:flex;flex-direction:column;gap:10px;">' +
+                  '<div style="display:flex;justify-content:space-between;align-items:baseline;">' +
+                    '<div><strong style="font-size:24px;color:' + (reached ? 'var(--ok)' : 'var(--text-primary)') + ';">' + total + '</strong> <span style="font-size:12px;color:var(--text-muted);">/ ' + w.goalMl + ' ml</span></div>' +
+                    '<span class="tag-pill ' + (reached ? 'tag-ok' : 'tag-muted') + '">' + (reached ? '🎉 今日已达标' : ('已完成 ' + pct + '%')) + '</span>' +
+                  '</div>' +
+                  '<div style="width:100%;height:10px;border-radius:999px;background:var(--bg-base);border:1px solid var(--border-subtle);overflow:hidden;">' +
+                    '<div style="width:' + pct + '%;height:100%;border-radius:999px;background:' + barCol + ';transition:width 0.3s ease;"></div>' +
+                  '</div>' +
+                  '<div style="display:flex;gap:6px;flex-wrap:wrap;">' +
+                    [150, 250, 350, 500].map(function (ml) {
+                      return '<button type="button" class="btn-light" style="padding:6px 11px;font-size:12px;border-color:rgba(56,189,248,0.4);" onclick="addWaterIntake(' + ml + ')">+' + ml + ' ml</button>';
+                    }).join('') +
+                    (logs.length > 0 ? '<button type="button" class="btn-xs" style="margin-left:auto;" onclick="undoLastWaterIntake()">撤回上一杯</button>' : '') +
+                  '</div>' +
+                  '<div style="display:flex;gap:6px;align-items:center;">' +
+                    '<input id="wt-custom-ml" class="field-input" type="number" min="10" max="3000" value="' + w.cupMl + '" placeholder="自定义 ml" style="flex:1;min-width:0;" />' +
+                    '<button type="button" class="btn-dark" style="flex-shrink:0;" onclick="addWaterIntake(document.getElementById(\'wt-custom-ml\').value)">+ 打卡</button>' +
+                  '</div>' +
+                '</div>' +
+
+                '<div class="sub-surface" style="display:flex;flex-direction:column;gap:8px;">' +
+                  '<div style="font-size:12px;font-weight:700;">近 7 天喝水趋势</div>' +
+                  '<div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;align-items:end;height:96px;padding-top:10px;">' +
+                    days7.map(function (d) {
+                      var hPct = d.ml > 0 ? Math.max(8, Math.round((d.ml / maxMl) * 100)) : 4;
+                      var ok = d.ml >= w.goalMl;
+                      return '<div style="display:flex;flex-direction:column;align-items:center;gap:4px;height:100%;justify-content:flex-end;">' +
+                        '<div style="font-size:9.5px;color:var(--text-muted);">' + (d.ml > 0 ? d.ml : '') + '</div>' +
+                        '<div style="width:100%;max-width:26px;height:' + hPct + '%;border-radius:6px 6px 3px 3px;background:' + (d.ml === 0 ? 'var(--border-subtle)' : (ok ? '#22C55E' : '#38BDF8')) + ';"></div>' +
+                        '<div style="font-size:10px;font-weight:' + (d.label === '今' ? '700' : '400') + ';color:' + (d.label === '今' ? 'var(--accent-text)' : 'var(--text-muted)') + ';">' + d.label + '</div>' +
+                      '</div>';
+                    }).join('') +
+                  '</div>' +
+                '</div>' +
+
+                '<div class="sub-surface" style="display:flex;flex-direction:column;gap:8px;">' +
+                  '<div style="display:flex;justify-content:space-between;align-items:center;">' +
+                    '<strong style="font-size:12px;">今日喝水记录（' + logs.length + ' 次）</strong>' +
+                  '</div>' +
+                  (logs.length === 0
+                    ? '<div style="font-size:12px;color:var(--text-muted);text-align:center;padding:8px 0;">今天还没打卡喝水，点上方按钮来第一杯吧 💧</div>'
+                    : '<div style="display:flex;flex-direction:column;gap:6px;max-height:150px;overflow-y:auto;">' +
+                        logs.map(function (lg) {
+                          return '<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 9px;border-radius:10px;background:var(--bg-card);border:1px solid var(--border-subtle);font-size:12px;">' +
+                            '<span>' + esc(lg.time) + ' · <strong>+' + lg.ml + ' ml</strong></span>' +
+                            '<button type="button" class="btn-xs" style="color:var(--danger);" onclick="deleteWaterLog(\'' + today + '\', \'' + encArg(lg.id) + '\')">删除</button>' +
+                          '</div>';
+                        }).join('') +
+                      '</div>') +
+                '</div>' +
+
+                '<div class="sub-surface" style="display:flex;flex-direction:column;gap:10px;">' +
+                  '<div style="display:flex;justify-content:space-between;align-items:center;">' +
+                    '<strong style="font-size:12px;">⏰ 定时喝水提醒设置</strong>' +
+                    '<label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;"><input id="wt-rem-on" type="checkbox" ' + (w.remindEnabled ? 'checked' : '') + ' /><span>开启提醒</span></label>' +
+                  '</div>' +
+                  '<div class="modal-grid-2 stack-sm">' +
+                    '<label style="font-size:12px;">每日目标 (ml)<input id="wt-goal" type="number" min="500" max="8000" step="100" class="field-input" value="' + w.goalMl + '" style="margin-top:4px;" /></label>' +
+                    '<label style="font-size:12px;">提醒间隔<select id="wt-rem-int" class="field-select" style="margin-top:4px;">' +
+                      [30, 45, 60, 90, 120, 180].map(function (m) {
+                        return '<option value="' + m + '"' + (w.remindIntervalMin === m ? ' selected' : '') + '>每 ' + m + ' 分钟</option>';
+                      }).join('') +
+                    '</select></label>' +
+                  '</div>' +
+                  '<div class="modal-grid-2 stack-sm">' +
+                    '<label style="font-size:12px;">开始提醒时间<input id="wt-rem-start" type="time" class="field-input" value="' + esc(w.remindStart) + '" style="margin-top:4px;" /></label>' +
+                    '<label style="font-size:12px;">结束提醒时间<input id="wt-rem-end" type="time" class="field-input" value="' + esc(w.remindEnd) + '" style="margin-top:4px;" /></label>' +
+                  '</div>' +
+                  '<div style="font-size:11px;color:var(--text-muted);line-height:1.5;">' +
+                    (w.remindEnabled ? ('今日提醒时间点：' + remTimes.join(' · ') + '（达标后自动不再打扰）') : '提醒已关闭，仅保留喝水打卡统计') +
+                  '</div>' +
+                  '<div style="display:flex;justify-content:flex-end;gap:8px;">' +
+                    '<button type="button" class="btn-light" onclick="closeModal()">关闭</button>' +
+                    '<button type="button" id="wt-save-btn" class="btn-dark">保存设置并同步推送</button>' +
+                  '</div>' +
+                '</div>' +
+              '</div>' +
+            '</div>' +
+          '</div>';
+
+        document.getElementById('wt-save-btn').onclick = function () {
+          var nw = normalizeWaterStore({
+            goalMl: document.getElementById('wt-goal').value,
+            cupMl: (document.getElementById('wt-custom-ml') && document.getElementById('wt-custom-ml').value) || w.cupMl,
+            remindEnabled: !!(document.getElementById('wt-rem-on') && document.getElementById('wt-rem-on').checked),
+            remindStart: document.getElementById('wt-rem-start').value,
+            remindEnd: document.getElementById('wt-rem-end').value,
+            remindIntervalMin: document.getElementById('wt-rem-int').value,
+            logs: w.logs
+          });
+          store.water = nw;
+          saveAll();
+          schedulePushSync(true);
+          renderView();
+          draw();
+          showToast('喝水目标与提醒已保存并同步推送', 'ok');
+        };
+      }
+      window._redrawWaterModal = function () {
+        var root = document.getElementById('modal-root');
+        if (root && root.style.display !== 'none' && document.getElementById('wt-goal')) draw();
+      };
+      draw();
     }
 
     function renderDashboardTodoWidgetHtml() {
