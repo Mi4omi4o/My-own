@@ -2945,6 +2945,162 @@
       }
     }
 
+    function warnIfNoSyncToken() {
+      if (!getActiveToken()) {
+        showToast('⚠️ 当前未绑定同步令牌，数据仅存在本机，请去「设置」绑定云同步防丢', 'err');
+      }
+    }
+
+    function mergeArrayById(baseArr, extraArr) {
+      var out = Array.isArray(baseArr) ? baseArr.slice() : [];
+      var seen = {};
+      out.forEach(function (x) {
+        if (x && x.id !== undefined && x.id !== null) seen[String(x.id)] = true;
+      });
+      (Array.isArray(extraArr) ? extraArr : []).forEach(function (x) {
+        if (!x) return;
+        var k = (x.id !== undefined && x.id !== null) ? String(x.id) : '';
+        if (!k || !seen[k]) {
+          if (k) seen[k] = true;
+          out.push(x);
+        }
+      });
+      return out;
+    }
+
+    function hasExtraRecords(extraObj, baseObj) {
+      var keys = ['items', 'clothes', 'tasks'];
+      for (var i = 0; i < keys.length; i++) {
+        var k = keys[i];
+        var baseIds = {};
+        (Array.isArray(baseObj && baseObj[k]) ? baseObj[k] : []).forEach(function (x) {
+          if (x && x.id !== undefined && x.id !== null) baseIds[String(x.id)] = true;
+        });
+        var exArr = Array.isArray(extraObj && extraObj[k]) ? extraObj[k] : [];
+        for (var j = 0; j < exArr.length; j++) {
+          var item = exArr[j];
+          if (item && item.id !== undefined && item.id !== null && !baseIds[String(item.id)]) {
+            return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    function mergeStoreRecords(baseObj, extraObj) {
+      var b = parseStoreObject(baseObj);
+      var e = parseStoreObject(extraObj);
+      var mergedWater = normalizeWaterStore(b.water);
+      if (e.water && e.water.logs) {
+        Object.keys(e.water.logs).forEach(function (dk) {
+          mergedWater.logs[dk] = mergeArrayById(mergedWater.logs[dk] || [], e.water.logs[dk]);
+        });
+      }
+      return {
+        items: mergeArrayById(b.items, e.items),
+        clothes: mergeArrayById(b.clothes, e.clothes),
+        outfits: mergeArrayById(b.outfits, e.outfits),
+        packingLists: mergeArrayById(b.packingLists, e.packingLists),
+        tasks: mergeArrayById(b.tasks, e.tasks),
+        externalEvents: mergeArrayById(b.externalEvents, e.externalEvents),
+        dailyReminders: mergeArrayById(b.dailyReminders, e.dailyReminders),
+        focusLogs: mergeArrayById(b.focusLogs, e.focusLogs).slice(0, 500),
+        water: mergedWater,
+        timetable: (b.timetable && b.timetable.courses && b.timetable.courses.length) ? b.timetable : (e.timetable || b.timetable),
+        todoSettings: b.todoSettings || e.todoSettings,
+        categories: b.categories || e.categories,
+        locations: b.locations || e.locations,
+        scenarios: b.scenarios || e.scenarios,
+        updatedAt: Math.max(Number(b.updatedAt) || 0, Number(e.updatedAt) || 0, Date.now())
+      };
+    }
+
+    async function openCloudHistoryModal() {
+      var tok = getActiveToken();
+      if (!tok) return showToast('请先绑定同步令牌后再查看云端历史快照', 'err');
+      var r = document.getElementById('modal-root');
+      r.style.display = 'block';
+      r.innerHTML =
+        '<div class="modal-backdrop" onclick="if(event.target===this)closeModal()">' +
+          '<div class="modal-box" role="dialog" aria-modal="true">' +
+            '<div class="modal-header">' +
+              '<strong>☁️ 云端历史快照（找回误删）</strong>' +
+              '<button type="button" aria-label="关闭" onclick="closeModal()" style="border:none;background:none;font-size:18px;cursor:pointer;color:var(--text-secondary);">×</button>' +
+            '</div>' +
+            '<div id="cloud-hist-body" class="modal-scroll" style="display:flex;flex-direction:column;gap:10px;">' +
+              '<div style="font-size:13px;color:var(--text-muted);text-align:center;padding:18px;">正在读取云端历史快照...</div>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+      try {
+        var res = await fetch('/api/sync/history', { headers: { 'Authorization': 'Bearer ' + tok } });
+        var json = await res.json();
+        if (!res.ok || !json.ok) throw new Error((json && json.error) || '读取失败');
+        var list = Array.isArray(json.snapshots) ? json.snapshots : [];
+        var bodyEl = document.getElementById('cloud-hist-body');
+        if (!bodyEl) return;
+        if (!list.length) {
+          bodyEl.innerHTML =
+            '<div class="sub-surface" style="font-size:13px;color:var(--text-muted);line-height:1.6;">' +
+              '暂无历史快照。从现在开始，每次云端同步都会自动为你保留最近 5 个版本快照，防止误删或覆盖。' +
+            '</div>';
+          return;
+        }
+        bodyEl.innerHTML =
+          '<div style="font-size:12px;color:var(--text-muted);line-height:1.5;">每次同步会自动保存最近 5 个历史版本。你可以选择「合并找回」（只补回丢失的记录，不覆盖现有内容）或「完整回滚」。</div>' +
+          list.map(function (s) {
+            var dt = s.savedAt ? new Date(s.savedAt).toLocaleString('zh-CN', { hour12: false }) : '未知时间';
+            return '<div class="sub-surface" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">' +
+              '<div>' +
+                '<div style="font-size:13px;font-weight:700;">' + esc(dt) + '</div>' +
+                '<div style="font-size:12px;color:var(--text-muted);">物品 ' + s.itemCount + ' · 衣物 ' + s.clothCount + ' · 任务 ' + s.taskCount + '</div>' +
+              '</div>' +
+              '<div style="display:flex;gap:6px;">' +
+                '<button type="button" class="btn-dark" style="padding:5px 10px;font-size:12px;" onclick="restoreCloudSnapshot(' + s.idx + ', \'merge\')">合并找回</button>' +
+                '<button type="button" class="btn-light" style="padding:5px 10px;font-size:12px;" onclick="restoreCloudSnapshot(' + s.idx + ', \'replace\')">完整回滚</button>' +
+              '</div>' +
+            '</div>';
+          }).join('');
+      } catch (err) {
+        var bEl = document.getElementById('cloud-hist-body');
+        if (bEl) bEl.innerHTML = '<div style="font-size:13px;color:var(--danger);padding:12px;">读取失败：' + esc(err && err.message || '网络异常') + '</div>';
+      }
+    }
+
+    async function restoreCloudSnapshot(idx, mode) {
+      var tok = getActiveToken();
+      if (!tok) return;
+      if (mode === 'replace' && !confirm('确定用该历史快照完整覆盖当前数据吗？（当前版本也会自动进入快照列表）')) return;
+      try {
+        var res = await fetch('/api/sync/history', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + tok },
+          body: JSON.stringify({ idx: idx })
+        });
+        var json = await res.json();
+        if (!res.ok || !json.ok || !json.snapshot || !json.snapshot.data) {
+          throw new Error((json && json.error) || '读取快照失败');
+        }
+        var snapObj = parseStoreObject(json.snapshot.data);
+        if (mode === 'merge') {
+          store = mergeStoreRecords(store, snapObj);
+        } else {
+          store = snapObj;
+          store.updatedAt = Date.now();
+        }
+        state.categories = store.categories || state.categories || JSON.parse(JSON.stringify(DEFAULT_CATS));
+        state.scenarios = store.scenarios || state.scenarios || JSON.parse(JSON.stringify(DEFAULT_SCENARIOS));
+        ensureValidScenarioState();
+        saveAll();
+        closeModal();
+        renderScenarioBar();
+        renderView();
+        showToast(mode === 'merge' ? '已从快照合并找回缺失记录' : '已回滚到历史快照版本', 'ok');
+      } catch (err) {
+        showToast('恢复失败：' + (err && err.message || '未知错误'), 'err');
+      }
+    }
+
     async function pullCloudSync(forceOverwrite, showAlert) {
       var reqToken = getActiveToken();
       if (!reqToken) return;
@@ -2970,15 +3126,18 @@
           var cloudObj = parseStoreObject(json.data);
           var localHasData = store.items.length > 0 || store.clothes.length > 0 || store.outfits.length > 0 || (store.packingLists && store.packingLists.length > 0) || (store.tasks && store.tasks.length > 0);
           if (forceOverwrite || !localHasData || cloudObj.updatedAt > (store.updatedAt || 0)) {
-            if (!forceOverwrite && state.hasUnsyncedLocal && localHasData) {
-              var useCloud = confirm('检测到云端有更新的数据，但本设备存在尚未上传的本地修改。\n点击「确定」使用云端数据覆盖本地；点击「取消」保留本地修改。');
-              if (!useCloud) {
-                state.syncStatus = 'err';
-                state.syncText = '待上传覆盖';
-                updateSyncBadge();
-                if (state.tab === 'more') renderView();
-                return;
-              }
+            if (!forceOverwrite && localHasData && (state.hasUnsyncedLocal || hasExtraRecords(store, cloudObj))) {
+              store = mergeStoreRecords(cloudObj, store);
+              state.categories = store.categories || JSON.parse(JSON.stringify(DEFAULT_CATS));
+              state.scenarios = store.scenarios || JSON.parse(JSON.stringify(DEFAULT_SCENARIOS));
+              ensureValidScenarioState();
+              state.invDrillSegs = sanitizeDrillSegs(state.invDrillSegs);
+              writeDataForToken(reqToken, store);
+              renderScenarioBar();
+              renderView();
+              await pushCloudSync(false);
+              showToast('已自动合并本机与云端数据', 'ok');
+              return;
             }
             store = cloudObj;
             state.categories = store.categories || JSON.parse(JSON.stringify(DEFAULT_CATS));
@@ -4441,6 +4600,7 @@
             '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
               '<button type="button" class="btn-dark" onclick="exportBackup()">导出 JSON 备份</button>' +
               '<label class="btn-light" style="cursor:pointer;">导入 JSON 恢复<input type="file" accept=".json" onchange="importBackup(event)" style="display:none;" /></label>' +
+              '<button type="button" class="btn-light" onclick="openCloudHistoryModal()">☁️ 云端历史快照（找回误删）</button>' +
               '<button type="button" class="btn-light" onclick="compressAllExistingImages()">一键压缩现有图片</button>' +
             '</div>' +
           '</div>';
@@ -5604,6 +5764,7 @@
         closeModal();
         renderView();
         showToast('已批量录入 ' + lines.length + ' 款衣物', 'ok');
+        warnIfNoSyncToken();
       };
     }
 
@@ -6699,6 +6860,7 @@
         saveAll();
         closeModal();
         renderView();
+        warnIfNoSyncToken();
       };
     }
 
@@ -7050,6 +7212,7 @@
         saveAll();
         closeModal();
         renderView();
+        warnIfNoSyncToken();
       };
     }
 

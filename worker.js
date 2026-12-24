@@ -470,10 +470,87 @@ export default {
             locations: d.locations && typeof d.locations === "object" ? d.locations : null,
             updatedAt: Number(d.updatedAt) || Date.now()
           };
+          // 自动保留最近 5 个云端历史快照（防止误删或覆盖）
+          try {
+            const prevRaw = await env.OWN_KV.get(kvKey);
+            if (prevRaw) {
+              const prevObj = JSON.parse(prevRaw);
+              const prevItems = Array.isArray(prevObj && prevObj.items) ? prevObj.items.length : 0;
+              const prevClothes = Array.isArray(prevObj && prevObj.clothes) ? prevObj.clothes.length : 0;
+              const prevTasks = Array.isArray(prevObj && prevObj.tasks) ? prevObj.tasks.length : 0;
+              if (prevItems + prevClothes + prevTasks > 0) {
+                const histKey = "history_" + hashHex;
+                const histRaw = await env.OWN_KV.get(histKey);
+                let hist = [];
+                try { hist = histRaw ? JSON.parse(histRaw) : []; } catch (e) { hist = []; }
+                if (!Array.isArray(hist)) hist = [];
+                const lastSavedAt = hist.length > 0 ? (Number(hist[0] && hist[0].savedAt) || 0) : 0;
+                const shrank = payload.clothes.length < prevClothes || payload.items.length < prevItems || payload.tasks.length < prevTasks;
+                if (hist.length === 0 || (Date.now() - lastSavedAt >= 10 * 60 * 1000) || shrank) {
+                  hist.unshift({
+                    savedAt: Date.now(),
+                    itemCount: prevItems,
+                    clothCount: prevClothes,
+                    taskCount: prevTasks,
+                    data: prevObj
+                  });
+                  await env.OWN_KV.put(histKey, JSON.stringify(hist.slice(0, 5)));
+                }
+              }
+            }
+          } catch (snapErr) {}
           await env.OWN_KV.put(kvKey, JSON.stringify(payload));
           return jsonRes({ ok: true, updatedAt: payload.updatedAt });
         } catch (err) {
           return jsonRes({ ok: false, error: "保存失败：" + (err.message || "未知错误") }, 500);
+        }
+      }
+      return jsonRes({ ok: false, error: "不支持的请求方法" }, 405);
+    }
+
+    // 1.2 云端历史快照查询与恢复接口
+    if (url.pathname === "/api/sync/history") {
+      if (!env.OWN_KV) return jsonRes({ ok: false, error: "尚未绑定 OWN_KV 存储空间" }, 500);
+      const auth = request.headers.get("Authorization") || "";
+      const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+      if (!token || token.length < 8 || token.length > 128) {
+        return jsonRes({ ok: false, error: "令牌无效（长度需为 8~128 位）" }, 401);
+      }
+      const digest = await crypto.subtle.digest(
+        "SHA-256",
+        new TextEncoder().encode("own_private_space_v1:" + token)
+      );
+      const hashHex = Array.from(new Uint8Array(digest))
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+      const histKey = "history_" + hashHex;
+      const histRaw = await env.OWN_KV.get(histKey);
+      let hist = [];
+      try { hist = histRaw ? JSON.parse(histRaw) : []; } catch (e) { hist = []; }
+      if (!Array.isArray(hist)) hist = [];
+
+      if (request.method === "GET") {
+        return jsonRes({
+          ok: true,
+          snapshots: hist.map((s, idx) => ({
+            idx,
+            savedAt: Number(s && s.savedAt) || 0,
+            itemCount: Number(s && s.itemCount) || 0,
+            clothCount: Number(s && s.clothCount) || 0,
+            taskCount: Number(s && s.taskCount) || 0
+          }))
+        });
+      }
+      if (request.method === "POST") {
+        try {
+          const body = await request.json();
+          const idx = Number(body && body.idx);
+          if (!Number.isInteger(idx) || idx < 0 || idx >= hist.length || !hist[idx]) {
+            return jsonRes({ ok: false, error: "快照不存在或已过期" }, 404);
+          }
+          return jsonRes({ ok: true, snapshot: hist[idx] });
+        } catch (err) {
+          return jsonRes({ ok: false, error: "读取快照失败" }, 400);
         }
       }
       return jsonRes({ ok: false, error: "不支持的请求方法" }, 405);
