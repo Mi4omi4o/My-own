@@ -3015,6 +3015,132 @@
       };
     }
 
+    function copyTextWithFallback(text, okMsg) {
+      var str = String(text || '');
+      var done = function () { showToast(okMsg || '已复制到剪贴板', 'ok'); };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(str).then(done).catch(function () {
+          try {
+            var ta = document.createElement('textarea');
+            ta.value = str;
+            ta.style.cssText = 'position:fixed;opacity:0;left:-9999px;top:0;';
+            document.body.appendChild(ta);
+            ta.focus();
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+            done();
+          } catch (e) {
+            showToast('复制失败，请手动复制', 'err');
+          }
+        });
+      } else {
+        try {
+          var ta2 = document.createElement('textarea');
+          ta2.value = str;
+          ta2.style.cssText = 'position:fixed;opacity:0;left:-9999px;top:0;';
+          document.body.appendChild(ta2);
+          ta2.focus();
+          ta2.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta2);
+          done();
+        } catch (e2) {
+          showToast('当前环境不支持自动复制', 'err');
+        }
+      }
+    }
+
+    function copyOwnShareLink() {
+      copyTextWithFallback(location.origin, '已复制网站链接，发给朋友即可使用');
+    }
+
+    async function loadWidgetTemplates() {
+      if (Array.isArray(window._widgetTemplatesCache) && window._widgetTemplatesCache.length) {
+        return window._widgetTemplatesCache;
+      }
+      var res = await fetch('/widgets-templates.json');
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      var arr = await res.json();
+      if (!Array.isArray(arr)) throw new Error('模板格式错误');
+      window._widgetTemplatesCache = arr;
+      return arr;
+    }
+
+    async function copyWidgetScript(id) {
+      var tok = getActiveToken();
+      if (!tok) {
+        return showToast('请先在「设置」顶部生成或绑定你自己的云同步令牌', 'err');
+      }
+      try {
+        var list = await loadWidgetTemplates();
+        var tpl = list.find(function (x) { return x && x.id === id; });
+        if (!tpl) return showToast('未找到该小组件模板', 'err');
+        var code = String(tpl.code || '')
+          .split('__OWN_SYNC_TOKEN__').join(tok)
+          .split('__OWN_BASE_URL__').join(location.origin);
+        copyTextWithFallback(code, '已复制「' + tpl.title + '」脚本（已自动填入你的专属令牌）');
+      } catch (err) {
+        showToast('加载小组件模板失败：' + (err && err.message || '请稍后重试'), 'err');
+      }
+    }
+
+    function copyWidgetUrl(urlPath) {
+      copyTextWithFallback(location.origin + String(urlPath || ''), '已复制跳转 URL');
+    }
+
+    async function openWidgetCenterModal() {
+      var tok = getActiveToken();
+      var r = document.getElementById('modal-root');
+      r.style.display = 'block';
+      r.innerHTML =
+        '<div class="modal-backdrop" onclick="if(event.target===this)closeModal()">' +
+          '<div class="modal-box" role="dialog" aria-modal="true">' +
+            '<div class="modal-header">' +
+              '<strong>📱 iPhone 桌面与锁屏小组件中心</strong>' +
+              '<button type="button" aria-label="关闭" onclick="closeModal()" style="border:none;background:none;font-size:18px;cursor:pointer;color:var(--text-secondary);">×</button>' +
+            '</div>' +
+            '<div class="modal-scroll" style="display:flex;flex-direction:column;gap:12px;">' +
+              '<div class="sub-surface" style="font-size:12px;color:var(--text-secondary);line-height:1.6;">' +
+                '<strong>3 步添加到 iPhone：</strong><br />' +
+                '1. 在 App Store 下载免费工具 <strong>Scriptable</strong>。<br />' +
+                '2. 点下方任意小组件的 <strong>「一键复制脚本代码」</strong>（会自动填入你自己的同步令牌），打开 Scriptable 点右上角 <strong>+</strong> 粘贴保存。<br />' +
+                '3. 桌面/锁屏长按添加 Scriptable 小组件 → 编辑小组件选对应脚本 → <strong>When Interacting</strong> 选 <strong>Open URL</strong> → 粘贴下方的跳转 URL。' +
+              '</div>' +
+              (!tok
+                ? '<div class="sub-surface" style="border-color:var(--danger);background:var(--danger-soft);color:var(--danger);font-size:12px;font-weight:600;line-height:1.5;">' +
+                    '⚠️ 你当前尚未绑定云同步令牌。请先关闭此弹窗，在「设置」顶部生成或输入你自己的同步令牌后再复制脚本，否则小组件无法读取数据。' +
+                  '</div>'
+                : '<div style="font-size:11px;color:var(--ok);">✅ 已绑定同步令牌，复制的脚本将自动填入你的专属令牌（仅限自己设备使用）。</div>') +
+              '<div id="widget-center-list" style="display:flex;flex-direction:column;gap:10px;">' +
+                '<div style="font-size:13px;color:var(--text-muted);text-align:center;padding:16px;">正在加载小组件模板...</div>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+      try {
+        var list = await loadWidgetTemplates();
+        var listEl = document.getElementById('widget-center-list');
+        if (!listEl) return;
+        listEl.innerHTML = list.map(function (tpl) {
+          return '<div class="sub-surface" style="display:flex;flex-direction:column;gap:8px;">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
+              '<strong style="font-size:14px;">' + esc(tpl.title) + '</strong>' +
+              '<span class="tag-pill tag-muted">' + esc(tpl.sizes) + '</span>' +
+            '</div>' +
+            '<div style="font-size:12px;color:var(--text-muted);line-height:1.45;">' + esc(tpl.desc) + '</div>' +
+            '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+              '<button type="button" class="btn-dark" style="flex:1;min-width:140px;padding:7px 12px;font-size:12px;" onclick="copyWidgetScript(\'' + encArg(tpl.id) + '\')">一键复制脚本代码</button>' +
+              '<button type="button" class="btn-light" style="padding:7px 12px;font-size:12px;" onclick="copyWidgetUrl(\'' + encArg(tpl.urlPath) + '\')">复制跳转 URL</button>' +
+            '</div>' +
+          '</div>';
+        }).join('');
+      } catch (err) {
+        var listEl2 = document.getElementById('widget-center-list');
+        if (listEl2) listEl2.innerHTML = '<div style="font-size:13px;color:var(--danger);padding:12px;">加载失败：' + esc(err && err.message || '网络异常') + '</div>';
+      }
+    }
+
     async function openCloudHistoryModal() {
       var tok = getActiveToken();
       if (!tok) return showToast('请先绑定同步令牌后再查看云端历史快照', 'err');
@@ -4590,6 +4716,15 @@
                 '</div>' +
               '</div>';
             }).join('') +
+          '</div>' +
+
+          '<div class="card" style="display:flex;flex-direction:column;gap:8px;">' +
+            '<div style="font-weight:700;display:inline-flex;align-items:center;gap:7px;">' + uiIcon('sparkles', 16) + '<span>📱 iPhone 桌面与锁屏小组件中心（可分享给朋友）</span></div>' +
+            '<div style="font-size:12px;color:var(--text-muted);line-height:1.5;">朋友打开本站并绑定自己的同步令牌后，即可一键复制专属脚本代码，无需手动修改令牌，也完全看不到你的个人数据。</div>' +
+            '<div style="display:flex;gap:8px;flex-wrap:wrap;">' +
+              '<button type="button" class="btn-dark" onclick="openWidgetCenterModal()">打开小组件中心（共 6 款）</button>' +
+              '<button type="button" class="btn-light" onclick="copyOwnShareLink()">复制本站分享链接</button>' +
+            '</div>' +
           '</div>' +
 
           '<div class="card" style="display:flex;flex-direction:column;gap:8px;">' +
